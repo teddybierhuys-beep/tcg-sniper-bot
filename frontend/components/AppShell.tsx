@@ -1,0 +1,119 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Crosshair, LogOut, Menu, X } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { NAV_ITEMS } from "@/lib/navigation";
+
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const pathname = usePathname();
+  const built = NAV_ITEMS.filter((i) => i.built);
+  const coming = NAV_ITEMS.filter((i) => !i.built);
+  return (
+    <nav className="flex h-full flex-col gap-6 overflow-y-auto p-4" aria-label="Main">
+      <div className="flex items-center gap-2 px-2">
+        <Crosshair className="text-blue-600 dark:text-blue-400" size={22} aria-hidden />
+        <div>
+          <div className="text-sm font-bold leading-tight">Pokémon Sniper</div>
+          <div className="text-[11px] text-zinc-500">TCG trading intelligence</div>
+        </div>
+      </div>
+      <ul className="space-y-1">
+        {built.map(({ href, label, icon: Icon }) => {
+          const active = pathname === href;
+          return (
+            <li key={href}>
+              <Link
+                href={href}
+                onClick={onNavigate}
+                aria-current={active ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-md px-2 py-2 text-sm ${
+                  active
+                    ? "bg-blue-50 font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
+                    : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                }`}
+              >
+                <Icon size={17} aria-hidden /> {label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      <div>
+        <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Coming next</div>
+        <ul className="space-y-0.5">
+          {coming.map(({ href, label, icon: Icon, phase }) => (
+            <li key={href} className="flex items-center gap-3 px-2 py-1.5 text-sm text-zinc-400 dark:text-zinc-600">
+              <Icon size={15} aria-hidden />
+              <span className="flex-1">{label}</span>
+              <span className="text-[10px]">P{phase}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </nav>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const { status, error, logout } = useAuth();
+  const router = useRouter();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (status && !status.authenticated) router.replace("/login");
+  }, [status, router]);
+
+  if (error) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6 text-center">
+        <div>
+          <p className="font-semibold">Cannot reach the Pokémon Sniper backend.</p>
+          <p className="mt-1 text-sm text-zinc-500">Is it running? See the README for how to start it. ({error})</p>
+        </div>
+      </div>
+    );
+  }
+  if (!status?.authenticated) {
+    return <div className="flex min-h-screen items-center justify-center text-sm text-zinc-500">Loading…</div>;
+  }
+
+  return (
+    <div className="flex min-h-screen">
+      <aside className="hidden w-64 shrink-0 border-r border-zinc-200 bg-white lg:block dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="sticky top-0 h-screen"><Sidebar /></div>
+      </aside>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-72 bg-white dark:bg-zinc-900">
+            <button className="absolute right-3 top-3 p-1" onClick={() => setMobileOpen(false)} aria-label="Close menu">
+              <X size={18} />
+            </button>
+            <Sidebar onNavigate={() => setMobileOpen(false)} />
+          </aside>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
+          <button className="p-1 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+            <Menu size={20} />
+          </button>
+          <div className="flex-1" />
+          <span className="text-sm text-zinc-500">{status.username}</span>
+          <ThemeToggle />
+          <button
+            onClick={() => void logout()}
+            className="flex items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+          >
+            <LogOut size={16} aria-hidden /> Log out
+          </button>
+        </header>
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
+      </div>
+    </div>
+  );
+}

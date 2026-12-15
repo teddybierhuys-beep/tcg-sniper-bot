@@ -1,0 +1,57 @@
+import os
+import tempfile
+from pathlib import Path
+
+# Point the app at a throwaway database BEFORE the app is imported.
+_tmp = tempfile.mkdtemp()
+os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+os.environ["SECRET_KEY"] = "test-secret"
+
+import pytest  # noqa: E402
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.core.rate_limit import limiter  # noqa: E402
+from app.database.base import Base  # noqa: E402
+from app.database.session import SessionLocal, engine  # noqa: E402
+from app.main import app  # noqa: E402
+
+BACKEND = Path(__file__).resolve().parents[1]
+PASSWORD = "correct-horse-battery"
+
+
+def _migrate():
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.attributes["database_url"] = os.environ["DATABASE_URL"]
+    command.upgrade(cfg, "head")
+
+
+@pytest.fixture(autouse=True)
+def fresh_db():
+    """Every test starts from an empty, fully migrated database."""
+    Base.metadata.drop_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
+    _migrate()
+    limiter.reset()
+    yield
+
+
+@pytest.fixture
+def db():
+    with SessionLocal() as session:
+        yield session
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def auth_client(client):
+    r = client.post("/api/auth/setup", json={"username": "trainer", "password": PASSWORD})
+    assert r.status_code == 201
+    return client

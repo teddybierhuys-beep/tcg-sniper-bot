@@ -1,0 +1,47 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+
+export type AuthStatus = { setup_required: boolean; authenticated: boolean; username: string | null };
+
+type AuthContextValue = {
+  status: AuthStatus | null; // null while loading
+  error: string | null;
+  refresh: () => Promise<void>;
+  logout: () => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [status, setStatus] = useState<AuthStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setStatus(await api<AuthStatus>("/api/auth/status"));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Cannot reach the backend");
+    }
+  }, []);
+
+  const logout = useCallback(async () => {
+    await api("/api/auth/logout", { method: "POST" });
+    await refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial auth check on mount
+    void refresh();
+  }, [refresh]);
+
+  return <AuthContext.Provider value={{ status, error, refresh, logout }}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
+  return ctx;
+}

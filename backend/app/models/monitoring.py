@@ -1,0 +1,76 @@
+import enum
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database.base import Base, utcnow
+
+
+class StockStatus(str, enum.Enum):
+    in_stock = "in_stock"
+    out_of_stock = "out_of_stock"
+    preorder = "preorder"
+    unknown = "unknown"
+
+
+class StockSnapshot(Base):
+    """One observation of one product at one shop, at one moment."""
+
+    __tablename__ = "stock_snapshots"
+    __table_args__ = (
+        # The unique constraint also serves as the lookup index and blocks duplicate snapshots.
+        UniqueConstraint("product_id", "shop_id", "observed_at", name="uq_stock_snapshots_product_shop_time"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    stock_status: Mapped[StockStatus] = mapped_column(Enum(StockStatus, native_enum=False), nullable=False)
+    quantity: Mapped[int | None] = mapped_column(Integer)
+    price_cents: Mapped[int | None] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="EUR", nullable=False)
+    product_url: Mapped[str | None] = mapped_column(String(500))
+    source: Mapped[str] = mapped_column(String(40), nullable=False)  # adapter key or "manual"
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+
+
+class PriceKind(str, enum.Enum):
+    retail = "retail"                # shop selling price
+    asking = "asking"                # marketplace listing price (not a sale!)
+    completed_sale = "completed_sale"
+
+
+class PriceHistory(Base):
+    __tablename__ = "price_history"
+    __table_args__ = (Index("ix_price_history_product_time", "product_id", "observed_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    shop_id: Mapped[int | None] = mapped_column(ForeignKey("shops.id", ondelete="SET NULL"))
+    kind: Mapped[PriceKind] = mapped_column(Enum(PriceKind, native_enum=False), nullable=False)
+    price_cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), default="EUR", nullable=False)
+    source: Mapped[str] = mapped_column(String(60), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+
+
+class ScanResult(str, enum.Enum):
+    success = "success"
+    error = "error"
+    skipped = "skipped"
+
+
+class ScannerLog(Base):
+    __tablename__ = "scanner_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shop_id: Mapped[int | None] = mapped_column(ForeignKey("shops.id", ondelete="SET NULL"), index=True)
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[ScanResult] = mapped_column(Enum(ScanResult, native_enum=False), nullable=False)
+    message: Mapped[str | None] = mapped_column(Text)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)

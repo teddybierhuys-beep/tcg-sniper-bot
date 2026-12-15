@@ -1,0 +1,151 @@
+"""Builds the Overview dashboard from the database. Nothing here is invented:
+every figure is a query result, and values from modules that don't exist yet are
+reported as unavailable instead of as zero."""
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session
+
+from app.models import (
+    ConnectionStatus, PokemonSet, PriceHistory, Product, ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
+)
+
+# Modules that feed Overview tiles but are built in later phases.
+PENDING_MODULES = {
+    "opportunities": "Opportunity Scanner (Phase 4)",
+    "estimated_profit": "Profit Calculator (Phase 4)",
+    "purchasing_activity": "Purchase Manager (Phase 5)",
+    "inventory_value": "Inventory Manager (Phase 6)",
+    "available_budget": "Budget Manager (Phase 6)",
+    "new_stock_notifications": "Telegram notifications (Phase 7)",
+}
+
+
+def _iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat()
+
+
+def latest_snapshots(db: Session):
+    """Most recent snapshot for every (product, shop) pair."""
+    latest = (
+        select(StockSnapshot.product_id, StockSnapshot.shop_id, func.max(StockSnapshot.observed_at).label("t"))
+        .group_by(StockSnapshot.product_id, StockSnapshot.shop_id)
+        .subquery()
+    )
+    return db.scalars(
+        select(StockSnapshot).join(
+            latest,
+            and_(StockSnapshot.product_id == latest.c.product_id, StockSnapshot.shop_id == latest.c.shop_id,
+                 StockSnapshot.observed_at == latest.c.t),
+        )
+    ).all()
+
+
+def build_overview(db: Session, days: int = 30) -> dict:
+    now = datetime.now(timezone.utc)
+    today = now.date()
+    since = now - timedelta(days=days)
+
+    latest = latest_snapshots(db)
+    in_stock_products = {s.product_id for s in latest if s.stock_status == StockStatus.in_stock}
+
+    counts = {
+        "products_total": db.scalar(select(func.count(Product.id))),
+        "products_monitored": db.scalar(select(func.count(Product.id)).where(Product.is_monitored)),
+        "shops_total": db.scalar(select(func.count(Shop.id))),
+        "shops_active": db.scalar(select(func.count(Shop.id)).where(Shop.connection_status == ConnectionStatus.active)),
+        "products_in_stock": len(in_stock_products),
+        "sets_total": db.scalar(select(func.count(PokemonSet.id))),
+    }
+
+    upcoming = db.scalars(
+        select(PokemonSet).where(PokemonSet.release_date >= today).order_by(PokemonSet.release_date).limit(8)
+    ).all()
+
+    # Price changes: compare each retail observation with the previous one for the same product+shop.
+    rows = db.execute(
+        select(PriceHistory, Product.name, Shop.name)
+        .join(Product, Product.id == PriceHistory.product_id)
+        .outerjoin(Shop, Shop.id == PriceHistory.shop_id)
+        .where(PriceHistory.observed_at >= since)
+        .order_by(PriceHistory.observed_at)
+    ).all()
+    last_price: dict[tuple, int] = {}
+    changes = []
+    for ph, product_name, shop_name in rows:
+        key = (ph.product_id, ph.shop_id, ph.kind)
+        prev = last_price.get(key)
+        if prev is not None and prev != ph.price_cents:
+            changes.append({
+                "product": product_name, "shop": shop_name, "kind": ph.kind.value,
+                "old_price_cents": prev, "new_price_cents": ph.price_cents, "currency": ph.currency,
+                "observed_at": _iso(ph.observed_at), "source": ph.source, "is_demo": ph.is_demo,
+            })
+        last_price[key] = ph.price_cents
+    changes = list(reversed(changes))[:10]
+
+    scans = db.execute(
+        select(ScannerLog, Shop.name, Product.name)
+        .outerjoin(Shop, Shop.id == ScannerLog.shop_id)
+        .outerjoin(Product, Product.id == ScannerLog.product_id)
+        .order_by(ScannerLog.started_at.desc()).limit(10)
+    ).all()
+
+    # Chart: per day, how many product+shop observations were in stock vs. checked.
+    stock_by_day: dict[date, dict] = defaultdict(lambda: {"in_stock": 0, "observations": 0})
+    for snap in db.scalars(select(StockSnapshot).where(StockSnapshot.observed_at >= since)):
+        d = snap.observed_at.date()
+        stock_by_day[d]["observations"] += 1
+        if snap.stock_status == StockStatus.in_stock:
+            stock_by_day[d]["in_stock"] += 1
+
+    # Chart: per day, average observed retail price (cents) across all products.
+    price_by_day: dict[date, list[int]] = defaultdict(list)
+    for ph, _, _ in rows:
+        if ph.kind.value == "retail":
+            price_by_day[ph.observed_at.date()].append(ph.price_cents)
+
+    # Chart: scanner results per day.
+    scan_by_day: dict[date, dict] = defaultdict(lambda: {"success": 0, "error": 0})
+    for log in db.scalars(select(ScannerLog).where(ScannerLog.started_at >= since)):
+        if log.result in (ScanResult.success, ScanResult.error):
+            scan_by_day[log.started_at.date()][log.result.value] += 1
+
+    demo_present = any(
+        db.scalar(select(func.count()).select_from(m).where(m.is_demo)) for m in
+        (Shop, PokemonSet, Product, StockSnapshot, PriceHistory, ScannerLog)
+    )
+    last_scan = db.scalar(select(func.max(ScannerLog.started_at)))
+
+    return {
+        "generated_at": now.isoformat(),
+        "demo_data_present": demo_present,
+        "last_scan_at": _iso(last_scan),
+        "counts": counts,
+        "pending_modules": PENDING_MODULES,
+        "upcoming_releases": [
+            {"id": s.id, "name": s.name, "code": s.code, "language": s.language,
+             "release_date": s.release_date.isoformat(), "days_until": (s.release_date - today).days,
+             "is_demo": s.is_demo}
+            for s in upcoming
+        ],
+        "recent_price_changes": changes,
+        "recent_scans": [
+            {"id": log.id, "shop": shop, "product": product, "result": log.result.value,
+             "message": log.message, "started_at": _iso(log.started_at), "is_demo": log.is_demo}
+            for log, shop, product in scans
+        ],
+        "charts": {
+            "stock_availability": [
+                {"date": d.isoformat(), **v} for d, v in sorted(stock_by_day.items())
+            ],
+            "average_retail_price": [
+                {"date": d.isoformat(), "avg_price_cents": round(sum(v) / len(v)), "observations": len(v)}
+                for d, v in sorted(price_by_day.items())
+            ],
+            "scanner_activity": [{"date": d.isoformat(), **v} for d, v in sorted(scan_by_day.items())],
+        },
+    }
