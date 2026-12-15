@@ -10,12 +10,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    ConnectionStatus, MonitoringMethod, PokemonSet, PriceHistory, PriceKind, Product, ProductCategory,
+    ConnectionStatus, MonitoringMethod, Notification, PokemonSet, PriceHistory, PriceKind, Product, ProductCategory,
     ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
 )
 from app.services.bootstrap import ensure_builtin_data
 
-DEMO_MODELS = (ScannerLog, PriceHistory, StockSnapshot, Product, PokemonSet, Shop)
+DEMO_MODELS = (Notification, ScannerLog, PriceHistory, StockSnapshot, Product, PokemonSet, Shop)
 
 
 def remove_demo_data(db: Session) -> int:

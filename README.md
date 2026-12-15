@@ -5,8 +5,8 @@ It monitors Pokémon TCG products across retailers, tracks prices and stock, cal
 real net profit and alerts you to worthwhile purchasing opportunities. It never buys
 or pays on its own: every order is confirmed by you.
 
-> **Status: Phase 2 (product management) complete.** Sets, products, shops and the
-> release planner work end to end. See [Roadmap](#roadmap) for what comes next.
+> **Status: Phase 3 (live monitoring) complete.** The scanner checks permitted shops on a
+> schedule; all other shops use manual checks. See [Roadmap](#roadmap) for what comes next.
 
 ## What works today
 
@@ -37,6 +37,19 @@ or pays on its own: every order is confirmed by you.
   scheduled time (default: the day before release, 00:00 Amsterdam time) monitoring switches
   on automatically. Start now, pause or resume at any time. Prices and quantities can be
   edited inline.
+- **Live Stock & scanner** – latest stock and price for every product–shop link, scanner
+  status per shop (Active / Waiting / Paused / Error / Manual), scan-now, pause/resume,
+  alerts and a scanner log.
+  - Automatic scanning only runs for a shop when **you** confirmed its terms allow it,
+    recorded when you checked, and picked an adapter.
+  - The built-in adapter reads the schema.org product data (price + availability) that shops
+    publish in their product pages. It identifies itself honestly, obeys robots.txt, waits
+    ≥10 s between requests to the same shop, retries only temporary errors (with
+    exponential backoff), and **stops at any bot check, 403 or 429**. Nothing is bypassed.
+  - If the EAN on the page differs from the product's EAN, the result is not stored.
+  - Restocks, first-time listings and price drops become alerts, each stored exactly once.
+  - **Tested against a simulated local shop, not against a real retailer yet** (the build
+    environment cannot reach retailer sites). See `docs/data-sources.md`.
 - **History is protected** – products and shops with stock/price history cannot be deleted
   (switch monitoring off instead), so no data is lost.
 - **Database** – SQLite in development, PostgreSQL-ready, managed with Alembic migrations.
@@ -80,8 +93,8 @@ npm run dev
 | Backend API | Python, FastAPI, SQLAlchemy, Alembic | `backend/app` |
 | Database models | one file per area | `backend/app/models` |
 | Business logic | services | `backend/app/services` |
-| Retailer adapters | (Phase 3) | `backend/app/adapters` |
-| Scanner | (Phase 3) | `backend/app/scanners` |
+| Retailer adapters | one class per data source | `backend/app/adapters` |
+| Scanner | polite HTTP client + scan runner | `backend/app/scanners` |
 | Notifications | (Phase 7) | `backend/app/notifications` |
 | Frontend | Next.js, React, TypeScript, Tailwind, Recharts | `frontend` |
 | Research notes | which data sources are allowed | `docs/data-sources.md` |
@@ -124,8 +137,8 @@ a manual-link workflow. See `docs/data-sources.md`.
 | 0 | Inspection & plan | ✅ |
 | 1 | Foundation: backend, database, login, dashboard, overview | ✅ |
 | 2 | Set Manager, Product Manager, Shop Manager, Release Planner | ✅ |
-| 3 | Scanner, stock snapshots, scheduling, retailer adapters | next |
-| 4 | Market intelligence, price history, profit calculator, opportunity score | |
+| 3 | Scanner, stock snapshots, scheduling, retailer adapters | ✅ |
+| 4 | Market intelligence, price history, profit calculator, opportunity score | next |
 | 5 | Purchase Manager, multi-shop acquisition, bulk purchasing, wholesale finder | |
 | 6 | Inventory, budget, deal history | |
 | 7 | Telegram, restock intelligence, saturation detector, AI Analyst | |

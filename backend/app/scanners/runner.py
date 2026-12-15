@@ -1,0 +1,211 @@
+"""The scan runner: checks every watched product at a shop, stores what it saw, detects
+changes and queues notifications. A failure at one shop never affects another."""
+import logging
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from app.adapters.base import AdapterError, BlockedError, Observation
+from app.adapters.registry import ADAPTERS, build_adapter
+from app.models import (
+    ConnectionStatus, MonitoringMethod, Notification, PriceHistory, PriceKind, Product, ProductWatchlist,
+    ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
+)
+from app.scanners.http import PoliteClient
+from app.services.matching import normalize_gtin
+
+log = logging.getLogger(__name__)
+scan_lock = threading.Lock()  # one scan at a time: scheduler and "scan now" never overlap
+
+AUTOMATED_METHODS = (MonitoringMethod.public_page, MonitoringMethod.official_api, MonitoringMethod.product_feed)
+MAX_BACKOFF = timedelta(hours=24)
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    return dt.replace(tzinfo=timezone.utc) if dt and dt.tzinfo is None else dt
+
+
+def eligibility(shop: Shop) -> str | None:
+    """None if the shop may be scanned automatically, otherwise the reason why not."""
+    if shop.connection_status == ConnectionStatus.unsupported or shop.monitoring_method == MonitoringMethod.unsupported:
+        return "Shop does not permit automated access"
+    if shop.monitoring_method not in AUTOMATED_METHODS:
+        return "Monitoring method is manual"
+    if not shop.adapter_key or shop.adapter_key not in ADAPTERS:
+        return "No adapter selected"
+    if not shop.automation_permitted or not shop.terms_checked_at:
+        return "Terms not confirmed: automated access must be confirmed as permitted first"
+    return None
+
+
+def scanner_state(shop: Shop, now: datetime | None = None) -> tuple[str, str]:
+    """(state, explanation). States: active, paused, error, unsupported, waiting."""
+    now = now or datetime.now(timezone.utc)
+    if shop.connection_status == ConnectionStatus.paused:
+        return "paused", "Paused by you"
+    reason = eligibility(shop)
+    if reason:
+        return "unsupported", reason
+    if shop.connection_status == ConnectionStatus.error:
+        return "error", shop.last_error or "Last scan failed"
+    nxt = _aware(shop.next_scan_at)
+    if nxt and nxt > now:
+        return "waiting", f"Next scan at {nxt.isoformat()}"
+    return "active", "Due for a scan"
+
+
+def scan_targets(db: Session, shop_id: int) -> list[ProductWatchlist]:
+    return db.scalars(
+        select(ProductWatchlist).join(Product)
+        .where(ProductWatchlist.shop_id == shop_id, ProductWatchlist.is_active, Product.is_monitored,
+               ProductWatchlist.product_url.is_not(None))
+        .options(selectinload(ProductWatchlist.product).selectinload(Product.identifiers))
+    ).all()
+
+
+@dataclass
+class ShopScanSummary:
+    shop_id: int
+    checked: int = 0
+    succeeded: int = 0
+    failed: int = 0
+    blocked: bool = False
+    events: int = 0
+    skipped_reason: str | None = None
+
+
+def _notify(db: Session, category: str, key: str, title: str, body: str, w: ProductWatchlist) -> bool:
+    """Insert a notification unless one with the same dedupe key exists."""
+    if db.scalar(select(Notification.id).where(Notification.dedupe_key == key)):
+        return False
+    db.add(Notification(category=category, title=title, body=body, product_id=w.product_id, shop_id=w.shop_id,
+                        url=w.product_url, dedupe_key=key))
+    return True
+
+
+def _record(db: Session, w: ProductWatchlist, obs: Observation, observed_at: datetime, source: str) -> int:
+    """Store the observation; return number of new events."""
+    prev = db.scalar(select(StockSnapshot).where(StockSnapshot.product_id == w.product_id,
+                                                 StockSnapshot.shop_id == w.shop_id, StockSnapshot.is_demo.is_(False))
+                     .order_by(StockSnapshot.observed_at.desc()).limit(1))
+    snap = StockSnapshot(product_id=w.product_id, shop_id=w.shop_id, observed_at=observed_at,
+                         stock_status=obs.stock_status, price_cents=obs.price_cents, currency=obs.currency,
+                         product_url=w.product_url, source=source)
+    db.add(snap)
+    last_price = db.scalar(select(PriceHistory.price_cents).where(
+        PriceHistory.product_id == w.product_id, PriceHistory.shop_id == w.shop_id, PriceHistory.kind == PriceKind.retail,
+        PriceHistory.is_demo.is_(False)).order_by(PriceHistory.observed_at.desc()).limit(1))
+    if obs.price_cents is not None and obs.price_cents != last_price:
+        db.add(PriceHistory(product_id=w.product_id, shop_id=w.shop_id, kind=PriceKind.retail,
+                            price_cents=obs.price_cents, currency=obs.currency, source=source, observed_at=observed_at))
+    db.flush()
+
+    name, shop = w.product.name, w.shop.name
+    price_txt = f" for €{obs.price_cents / 100:.2f}" if obs.price_cents is not None else ""
+    events = 0
+    now_in = obs.stock_status == StockStatus.in_stock
+    if now_in and prev is None:
+        events += _notify(db, "new_listing", f"new_listing:{w.product_id}:{w.shop_id}",
+                          f"In stock: {name} at {shop}", f"First check found it in stock{price_txt}.", w)
+    elif now_in and prev.stock_status != StockStatus.in_stock:
+        events += _notify(db, "restock", f"restock:{w.product_id}:{w.shop_id}:{snap.id}",
+                          f"Restock: {name} at {shop}", f"Back in stock{price_txt} (was {prev.stock_status.value}).", w)
+    if obs.price_cents is not None and last_price is not None and obs.price_cents < last_price:
+        events += _notify(db, "price_drop", f"price_drop:{w.product_id}:{w.shop_id}:{snap.id}",
+                          f"Price drop: {name} at {shop}",
+                          f"€{last_price / 100:.2f} → €{obs.price_cents / 100:.2f}.", w)
+    return events
+
+
+def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: datetime.now(timezone.utc)) -> ShopScanSummary:
+    summary = ShopScanSummary(shop_id=shop.id)
+    reason = eligibility(shop)
+    if reason or shop.connection_status == ConnectionStatus.paused:
+        summary.skipped_reason = reason or "Paused"
+        return summary
+    adapter = build_adapter(shop.adapter_key, client)
+    errors: list[str] = []
+    for w in scan_targets(db, shop.id):
+        summary.checked += 1
+        started = now_fn()
+        t0 = time.monotonic()
+        try:
+            obs = adapter.check(w.product_url)
+            expected = next((i.value for i in w.product.identifiers if i.kind == "gtin" and i.shop_id is None), None)
+            found = normalize_gtin(obs.gtin) if obs.gtin else None
+            if expected and found and expected != found:
+                raise AdapterError(f"EAN on page ({obs.gtin}) differs from the product's EAN. Check the product link.",
+                                   retryable=False, http_status=obs.http_status)
+            observed_at = now_fn()
+            summary.events += _record(db, w, obs, observed_at, source=shop.adapter_key)
+            db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, started_at=started, finished_at=observed_at,
+                              result=ScanResult.success, http_status=obs.http_status,
+                              duration_ms=int((time.monotonic() - t0) * 1000),
+                              message=f"{obs.stock_status.value}" + (f", €{obs.price_cents / 100:.2f}" if obs.price_cents is not None else "")))
+            db.commit()
+            summary.succeeded += 1
+        except IntegrityError:
+            db.rollback()
+            summary.failed += 1
+            errors.append("Duplicate snapshot skipped")
+        except AdapterError as e:
+            db.rollback()
+            summary.failed += 1
+            errors.append(str(e))
+            db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, started_at=started, finished_at=now_fn(),
+                              result=ScanResult.error, message=str(e)[:1000], http_status=e.http_status,
+                              duration_ms=int((time.monotonic() - t0) * 1000)))
+            db.commit()
+            if isinstance(e, BlockedError):
+                summary.blocked = True
+                break  # stop immediately: never keep knocking on a door that says no
+        except Exception as e:  # unexpected bug: isolate it to this product
+            db.rollback()
+            log.exception("Unexpected scanner error (shop %s, product %s)", shop.id, w.product_id)
+            summary.failed += 1
+            errors.append(f"Internal error: {e.__class__.__name__}")
+            db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, started_at=started, finished_at=now_fn(),
+                              result=ScanResult.error, message=f"Internal error: {e.__class__.__name__}"))
+            db.commit()
+
+    now = now_fn()
+    interval = timedelta(minutes=shop.scan_interval_minutes)
+    if summary.succeeded and not summary.blocked:
+        shop.consecutive_failures = 0
+        shop.connection_status = ConnectionStatus.active
+        shop.last_successful_scan_at = now
+        shop.last_error = f"{summary.failed} product(s) failed: {errors[0]}" if errors else None
+        shop.next_scan_at = now + interval
+    elif summary.checked:
+        shop.consecutive_failures += 1
+        shop.last_error = errors[0] if errors else "Scan failed"
+        if summary.blocked or shop.consecutive_failures >= 3:
+            shop.connection_status = ConnectionStatus.error
+        shop.next_scan_at = now + min(interval * (2 ** min(shop.consecutive_failures, 6)), MAX_BACKOFF)
+    else:
+        shop.next_scan_at = now + interval  # nothing to scan yet
+    db.commit()
+    log.info("Scanned shop %s: %s", shop.name, summary)
+    return summary
+
+
+def scan_due_shops(db: Session, client: PoliteClient, now: datetime | None = None) -> list[ShopScanSummary]:
+    now = now or datetime.now(timezone.utc)
+    results = []
+    for shop in db.scalars(select(Shop).where(Shop.is_demo.is_(False))).all():
+        if eligibility(shop) or shop.connection_status in (ConnectionStatus.paused, ConnectionStatus.error):
+            continue
+        nxt = _aware(shop.next_scan_at)
+        if nxt and nxt > now:
+            continue
+        try:
+            results.append(scan_shop(db, shop, client))
+        except Exception:
+            db.rollback()
+            log.exception("Shop scan crashed: %s", shop.name)
+    return results

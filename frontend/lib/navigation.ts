@@ -12,7 +12,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Product Manager", href: "/products", icon: Package, built: true, phase: 2 },
   { label: "Shop Manager", href: "/shops", icon: Store, built: true, phase: 2 },
   { label: "Release Planner", href: "/releases", icon: CalendarDays, built: true, phase: 2 },
-  { label: "Live Stock", href: "/stock", icon: Activity, built: false, phase: 3 },
+  { label: "Live Stock", href: "/stock", icon: Activity, built: true, phase: 3 },
   { label: "Market Intelligence", href: "/market", icon: LineChart, built: false, phase: 4 },
   { label: "Price History", href: "/prices", icon: History, built: false, phase: 4 },
   { label: "Profit Calculator", href: "/profit", icon: Calculator, built: false, phase: 4 },

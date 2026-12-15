@@ -8,7 +8,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    ConnectionStatus, PokemonSet, PriceHistory, Product, ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
+    ConnectionStatus, Notification, PokemonSet, PriceHistory, Product, ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
 )
 
 # Modules that feed Overview tiles but are built in later phases.
@@ -18,7 +18,6 @@ PENDING_MODULES = {
     "purchasing_activity": "Purchase Manager (Phase 5)",
     "inventory_value": "Inventory Manager (Phase 6)",
     "available_budget": "Budget Manager (Phase 6)",
-    "new_stock_notifications": "Telegram notifications (Phase 7)",
 }
 
 
@@ -59,6 +58,8 @@ def build_overview(db: Session, days: int = 30) -> dict:
         "shops_active": db.scalar(select(func.count(Shop.id)).where(Shop.connection_status == ConnectionStatus.active)),
         "products_in_stock": len(in_stock_products),
         "sets_total": db.scalar(select(func.count(PokemonSet.id))),
+        "unread_alerts": db.scalar(select(func.count(Notification.id)).where(
+            Notification.read_at.is_(None), Notification.category.in_(("new_listing", "restock", "price_drop")))),
     }
 
     upcoming = db.scalars(

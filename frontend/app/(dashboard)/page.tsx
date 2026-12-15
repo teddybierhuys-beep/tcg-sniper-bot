@@ -14,7 +14,7 @@ type Overview = {
   demo_data_present: boolean;
   last_scan_at: string | null;
   counts: Record<
-    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total",
+    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total" | "unread_alerts",
     number
   >;
   pending_modules: Record<string, string>;
@@ -85,7 +85,7 @@ export default function OverviewPage() {
         <StatTile label="Shops" value={counts.shops_total} icon={Store} hint={`${counts.shops_active} actively monitored`} />
         <StatTile label="In stock now" value={counts.products_in_stock} icon={CircleCheck} hint="Products in stock at ≥1 shop (latest check)" />
         <StatTile label="Upcoming releases" value={data.upcoming_releases.length} icon={CalendarDays} hint="Sets with a future release date" />
-        <StatTile label="New stock alerts" value={null} icon={Bell} pending={pending.new_stock_notifications} />
+        <StatTile label="New stock alerts" value={counts.unread_alerts} icon={Bell} hint="Unread restock / new listing / price drop alerts" />
         <StatTile label="Opportunities" value={null} icon={Radar} pending={pending.opportunities} />
         <StatTile label="Potential profit" value={null} icon={TrendingUp} pending={pending.estimated_profit} />
         <StatTile label="Inventory value" value={null} icon={Boxes} pending={pending.inventory_value} />
@@ -160,7 +160,7 @@ export default function OverviewPage() {
                 </li>
               ))}
             </ul>
-          ) : <EmptyState>The scanner has not run yet (built in Phase 3).</EmptyState>}
+          ) : <EmptyState>No scans or manual checks yet.</EmptyState>}
         </Card>
       </div>
 

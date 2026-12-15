@@ -12,3 +12,13 @@ Nothing is marked "live" until an adapter has been tested against the real sourc
 | Intertoys | not yet | Unverified (build environment could not reach the site) | Check robots.txt + terms before writing an adapter (Phase 3) |
 | Other NL/EU shops (bol.com, Dreamland, ...) | not yet | Unverified | Same as above |
 | Telegram Bot API | — | Open | Phase 7 |
+
+## How to enable automatic scanning for a shop
+
+1. Read the shop's terms of use and robots.txt. Only continue if automated reading of public
+   product pages is allowed.
+2. Shop Manager → edit the shop → fill in *Terms last checked on* and your notes.
+3. Live Stock → Configure → choose "Public product page (schema.org data)", tick the
+   confirmation and set an interval (minimum 5 minutes; 15–30 is sensible).
+4. Click *Scan now*. If the page has no schema.org product data, or the shop blocks the
+   request, the scanner says so and the shop stays on manual checks.

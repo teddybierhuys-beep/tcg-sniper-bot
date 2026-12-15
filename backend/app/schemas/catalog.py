@@ -264,6 +264,8 @@ class ShopOut(BaseModel):
     terms_checked_at: datetime | None
     last_successful_scan_at: datetime | None
     last_error: str | None
+    automation_permitted: bool = False
+    scan_interval_minutes: int = 30
     is_demo: bool
     restrictions: list[RestrictionOut] = []
     watched_products: int = 0

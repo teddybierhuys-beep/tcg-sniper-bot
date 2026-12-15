@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, false, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -41,6 +41,12 @@ class Shop(TimestampMixin, Base):
     terms_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_successful_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+    # Scanner settings. Automatic scanning only runs when the user has confirmed that the
+    # shop's terms permit it (automation_permitted) AND recorded when they checked.
+    automation_permitted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    scan_interval_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"), nullable=False)
+    next_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
     restrictions: Mapped[list["ShopRestriction"]] = relationship(back_populates="shop", cascade="all, delete-orphan")
