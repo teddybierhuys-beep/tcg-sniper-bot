@@ -14,9 +14,9 @@ type Overview = {
   demo_data_present: boolean;
   last_scan_at: string | null;
   counts: Record<
-    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total" | "unread_alerts",
+    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total" | "unread_alerts" | "opportunities" | "potential_profit_cents",
     number
-  >;
+  > & { opportunities_include_demo: boolean };
   pending_modules: Record<string, string>;
   upcoming_releases: { id: number; name: string; code: string; language: string; release_date: string; days_until: number; is_demo: boolean }[];
   recent_price_changes: { product: string; shop: string | null; kind: string; old_price_cents: number; new_price_cents: number; currency: string; observed_at: string; source: string; is_demo: boolean }[];
@@ -86,8 +86,8 @@ export default function OverviewPage() {
         <StatTile label="In stock now" value={counts.products_in_stock} icon={CircleCheck} hint="Products in stock at ≥1 shop (latest check)" />
         <StatTile label="Upcoming releases" value={data.upcoming_releases.length} icon={CalendarDays} hint="Sets with a future release date" />
         <StatTile label="New stock alerts" value={counts.unread_alerts} icon={Bell} hint="Unread restock / new listing / price drop alerts" />
-        <StatTile label="Opportunities" value={null} icon={Radar} pending={pending.opportunities} />
-        <StatTile label="Potential profit" value={null} icon={TrendingUp} pending={pending.estimated_profit} />
+        <StatTile label="Opportunities" value={<span className="flex items-center gap-1.5">{counts.opportunities}{counts.opportunities_include_demo && <DemoBadge />}</span>} icon={Radar} hint="Rated Interesting or Excellent" />
+        <StatTile label="Potential profit" value={formatMoney(counts.potential_profit_cents)} icon={TrendingUp} hint="Theoretical: normal scenario × desired quantity" />
         <StatTile label="Inventory value" value={null} icon={Boxes} pending={pending.inventory_value} />
         <StatTile label="Available budget" value={null} icon={Wallet} pending={pending.available_budget} />
         <StatTile label="Purchases" value={null} icon={ShoppingCart} pending={pending.purchasing_activity} />

@@ -1,4 +1,4 @@
-from sqlalchemy import String
+from sqlalchemy import Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin
@@ -14,3 +14,16 @@ class UserSettings(TimestampMixin, Base):
     country: Mapped[str] = mapped_column(String(2), default="NL", nullable=False)
     timezone: Mapped[str] = mapped_column(String(64), default="Europe/Amsterdam", nullable=False)
     theme: Mapped[str] = mapped_column(String(10), default="dark", nullable=False)
+
+    # Profit assumptions (all editable; they are assumptions, not facts)
+    marketplace_fee_pct: Mapped[float] = mapped_column(Numeric(5, 2), default=5, server_default=text("5"), nullable=False)
+    payment_fee_pct: Mapped[float] = mapped_column(Numeric(5, 2), default=0, server_default=text("0"), nullable=False)
+    payment_fee_fixed_cents: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    outbound_shipping_cents: Mapped[int] = mapped_column(Integer, default=500, server_default=text("500"), nullable=False)
+    packaging_cents: Mapped[int] = mapped_column(Integer, default=100, server_default=text("100"), nullable=False)
+    other_costs_cents: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    tax_pct: Mapped[float] = mapped_column(Numeric(5, 2), default=0, server_default=text("0"), nullable=False)
+    # Opportunity thresholds
+    min_profit_cents: Mapped[int] = mapped_column(Integer, default=1000, server_default=text("1000"), nullable=False)
+    min_margin_pct: Mapped[float] = mapped_column(Numeric(5, 2), default=15, server_default=text("15"), nullable=False)
+    min_roi_pct: Mapped[float] = mapped_column(Numeric(6, 2), default=20, server_default=text("20"), nullable=False)

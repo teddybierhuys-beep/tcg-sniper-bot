@@ -5,8 +5,8 @@ It monitors Pokémon TCG products across retailers, tracks prices and stock, cal
 real net profit and alerts you to worthwhile purchasing opportunities. It never buys
 or pays on its own: every order is confirmed by you.
 
-> **Status: Phase 3 (live monitoring) complete.** The scanner checks permitted shops on a
-> schedule; all other shops use manual checks. See [Roadmap](#roadmap) for what comes next.
+> **Status: Phase 4 (market intelligence) complete.** Market prices, price history, profit
+> calculator and an explained opportunity score. See [Roadmap](#roadmap) for what comes next.
 
 ## What works today
 
@@ -50,6 +50,20 @@ or pays on its own: every order is confirmed by you.
   - Restocks, first-time listings and price drops become alerts, each stored exactly once.
   - **Tested against a simulated local shop, not against a real retailer yet** (the build
     environment cannot reach retailer sites). See `docs/data-sources.md`.
+- **Market Intelligence** – completed sales and asking prices per product, kept strictly
+  apart. Cardmarket has no open API and eBay's sold-price API is restricted, so **sold prices
+  are entered by you** (with source, date, link). eBay *current listings* (asking prices) can
+  be fetched with free eBay API keys; barcode matches count, name-search matches must be
+  verified by you first.
+- **Price History** – 7 / 30 / 90 / 365 days / all; median and average sale price, lowest
+  listing, lowest shop price; filter by shop and source; chart or table; observation counts.
+- **Profit Calculator** – purchase, shipping, fees, packaging, other costs and a tax
+  assumption → total cost, revenue, selling costs, net profit, margin, ROI and break-even
+  price in conservative / normal / optimistic scenarios. Defaults live in Settings.
+- **Opportunity Scanner** – score 0–100 from 9 visible components (price vs market, net
+  profit, margin, ROI, liquidity, price stability, availability, saturation, data quality).
+  Market value uses verified completed sales only; without them a product can't rise above
+  *Neutral*. Your minimum profit / margin / ROI are configurable.
 - **History is protected** – products and shops with stock/price history cannot be deleted
   (switch monitoring off instead), so no data is lost.
 - **Database** – SQLite in development, PostgreSQL-ready, managed with Alembic migrations.
@@ -138,8 +152,8 @@ a manual-link workflow. See `docs/data-sources.md`.
 | 1 | Foundation: backend, database, login, dashboard, overview | ✅ |
 | 2 | Set Manager, Product Manager, Shop Manager, Release Planner | ✅ |
 | 3 | Scanner, stock snapshots, scheduling, retailer adapters | ✅ |
-| 4 | Market intelligence, price history, profit calculator, opportunity score | next |
-| 5 | Purchase Manager, multi-shop acquisition, bulk purchasing, wholesale finder | |
+| 4 | Market intelligence, price history, profit calculator, opportunity score | ✅ |
+| 5 | Purchase Manager, multi-shop acquisition, bulk purchasing, wholesale finder | next |
 | 6 | Inventory, budget, deal history | |
 | 7 | Telegram, restock intelligence, saturation detector, AI Analyst | |
 | 8 | Hardening, deployment | |

@@ -10,12 +10,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    ConnectionStatus, MonitoringMethod, Notification, PokemonSet, PriceHistory, PriceKind, Product, ProductCategory,
+    ConnectionStatus, MarketListingStats, MarketPriceKind, MarketSale, MonitoringMethod, Notification, PokemonSet, PriceHistory, PriceKind, Product, ProductCategory,
     ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
 )
 from app.services.bootstrap import ensure_builtin_data
 
-DEMO_MODELS = (Notification, ScannerLog, PriceHistory, StockSnapshot, Product, PokemonSet, Shop)
+DEMO_MODELS = (MarketListingStats, MarketSale, Notification, ScannerLog, PriceHistory, StockSnapshot, Product, PokemonSet, Shop)
 
 
 def remove_demo_data(db: Session) -> int:
@@ -74,4 +74,19 @@ def seed_demo_data(db: Session, days: int = 30, seed: int = 42) -> None:
                               finished_at=t + timedelta(seconds=2),
                               result=ScanResult.success if ok else ScanResult.error,
                               message=None if ok else "Demo: simulated timeout", is_demo=True))
+    # Fictional market data: completed sales and asking prices, clearly marked as demo.
+    resale = {0: 21500, 1: 7900, 2: 4200}
+    for idx, (product, _) in enumerate(products[:3]):
+        base = resale[idx]
+        for day in range(days, -1, -2):
+            t = now - timedelta(days=day, hours=rng.randint(0, 12))
+            db.add(MarketSale(product_id=product.id, source="cardmarket", kind=MarketPriceKind.completed_sale,
+                              price_cents=base + rng.randint(-900, 900), observed_at=t, is_demo=True))
+            db.add(MarketSale(product_id=product.id, source="cardmarket", kind=MarketPriceKind.asking,
+                              price_cents=base + rng.randint(500, 2500), observed_at=t, is_demo=True))
+        for day, count in ((28, 40), (14, 46), (0, 55)):
+            db.add(MarketListingStats(product_id=product.id, source="cardmarket", observed_at=now - timedelta(days=day),
+                                      listing_count=count + idx * 5, lowest_cents=base, highest_cents=base + 3000,
+                                      median_cents=base + 1200, match_confidence="verified", is_demo=True))
     db.commit()
+

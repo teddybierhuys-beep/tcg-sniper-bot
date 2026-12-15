@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     scanner_backoff_seconds: float = 5.0
     scanner_min_host_interval_seconds: float = 10.0
     scanner_min_interval_minutes: int = 5
+    # eBay Browse API (optional; asking prices only)
+    ebay_client_id: str = ""
+    ebay_client_secret: str = ""
+    ebay_marketplace: str = "EBAY_DE"
 
 
 @lru_cache

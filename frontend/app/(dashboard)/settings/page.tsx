@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Input } from "@/components/ui";
 import { setTheme, useTheme } from "@/components/ThemeToggle";
-import { api } from "@/lib/api";
+import { api, centsToEuros, eurosToCents } from "@/lib/api";
+import type { AppSettings } from "@/lib/types";
 
-type Settings = { currency: string; country: string; timezone: string; theme: "dark" | "light" };
+type Settings = AppSettings;
 
 export default function SettingsPage() {
   const theme = useTheme();
@@ -57,6 +58,9 @@ export default function SettingsPage() {
         </div>
       </Card>
 
+      {settings && <ProfitDefaults settings={settings} onSaved={(s) => { setSettings(s); setMsg({ kind: "success", text: "Profit assumptions saved." }); }}
+        onError={(t) => setMsg({ kind: "error", text: t })} />}
+
       <Card title="Change password" subtitle="You will stay logged in here; other devices are logged out.">
         <form
           className="space-y-3"
@@ -96,5 +100,41 @@ export default function SettingsPage() {
         </div>
       </Card>
     </div>
+  );
+}
+
+function ProfitDefaults({ settings, onSaved, onError }: { settings: AppSettings; onSaved: (s: AppSettings) => void; onError: (t: string) => void }) {
+  const [f, setF] = useState({
+    fee: String(settings.marketplace_fee_pct), payPct: String(settings.payment_fee_pct), payFixed: centsToEuros(settings.payment_fee_fixed_cents),
+    ship: centsToEuros(settings.outbound_shipping_cents), pack: centsToEuros(settings.packaging_cents), other: centsToEuros(settings.other_costs_cents),
+    tax: String(settings.tax_pct), minProfit: centsToEuros(settings.min_profit_cents), minMargin: String(settings.min_margin_pct), minRoi: String(settings.min_roi_pct),
+  });
+  const num = (s: string) => Number(s.replace(",", "."));
+  const field = (k: keyof typeof f, label: string) => <Input label={label} value={f[k]} inputMode="decimal" onChange={(e) => setF({ ...f, [k]: e.target.value })} />;
+  return (
+    <Card title="Profit assumptions & opportunity thresholds" subtitle="Used by the Opportunity Scanner and as defaults in the Profit Calculator. These are your assumptions, not facts: check the fees of the platform you sell on.">
+      <form className="space-y-3" onSubmit={async (e) => {
+        e.preventDefault();
+        const cents = [f.payFixed, f.ship, f.pack, f.other, f.minProfit].map((v) => eurosToCents(v) ?? 0);
+        const nums = [f.fee, f.payPct, f.tax, f.minMargin, f.minRoi].map(num);
+        if (cents.some(Number.isNaN) || nums.some(Number.isNaN)) return onError("Use numbers like 5 or 4,95");
+        try {
+          onSaved(await api<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify({
+            marketplace_fee_pct: nums[0], payment_fee_pct: nums[1], tax_pct: nums[2], min_margin_pct: nums[3], min_roi_pct: nums[4],
+            payment_fee_fixed_cents: cents[0], outbound_shipping_cents: cents[1], packaging_cents: cents[2], other_costs_cents: cents[3], min_profit_cents: cents[4] }) }));
+        } catch (err) { onError(err instanceof Error ? err.message : "Could not save"); }
+      }}>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {field("fee", "Marketplace fee %")}{field("payPct", "Payment fee %")}{field("payFixed", "Payment fee € / sale")}
+          {field("ship", "Shipping to buyer €")}{field("pack", "Packaging €")}{field("other", "Other costs €")}
+          {field("tax", "Tax % of profit (assumption)")}
+        </div>
+        <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Minimum requirements for a good opportunity</div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {field("minProfit", "Min. net profit € / unit")}{field("minMargin", "Min. margin %")}{field("minRoi", "Min. ROI %")}
+        </div>
+        <Button type="submit">Save assumptions</Button>
+      </form>
+    </Card>
   );
 }

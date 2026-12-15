@@ -13,8 +13,6 @@ from app.models import (
 
 # Modules that feed Overview tiles but are built in later phases.
 PENDING_MODULES = {
-    "opportunities": "Opportunity Scanner (Phase 4)",
-    "estimated_profit": "Profit Calculator (Phase 4)",
     "purchasing_activity": "Purchase Manager (Phase 5)",
     "inventory_value": "Inventory Manager (Phase 6)",
     "available_budget": "Budget Manager (Phase 6)",
@@ -120,6 +118,18 @@ def build_overview(db: Session, days: int = 30) -> dict:
         (Shop, PokemonSet, Product, StockSnapshot, PriceHistory, ScannerLog)
     )
     last_scan = db.scalar(select(func.max(ScannerLog.started_at)))
+
+    from app.services.bootstrap import get_or_create_settings  # local import: scoring imports this module
+    from app.services.scoring import evaluate_all
+    evaluations = evaluate_all(db, get_or_create_settings(db))
+    good = [e for e in evaluations if e["status"] in ("excellent", "interesting")]
+    counts["opportunities"] = len(good)
+    counts["opportunities_include_demo"] = any(e["is_demo"] for e in good)
+    potential = 0
+    for e in good:
+        p = db.get(Product, e["product_id"])
+        potential += e["scenarios"]["normal"]["net_profit_per_unit_cents"] * max(p.desired_quantity or 1, 1)
+    counts["potential_profit_cents"] = potential
 
     return {
         "generated_at": now.isoformat(),

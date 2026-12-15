@@ -67,3 +67,40 @@ export type Release = {
 };
 
 export const LANGUAGES = ["EN", "NL", "DE", "FR", "IT", "ES", "JP", "KR", "CN"];
+
+export type PriceStats = {
+  count: number; average_cents: number; median_cents: number; lowest_cents: number; highest_cents: number;
+  p25_cents: number; p75_cents: number; volatility_pct: number | null;
+};
+
+export type MarketSummary = {
+  window_days: number; completed_sales: PriceStats | null; asking: PriceStats | null; sources: string[];
+  last_observation_at: string | null; has_unverified: boolean; includes_demo: boolean;
+  latest_listing_stats: { source: string; observed_at: string; listing_count: number; lowest_cents: number | null;
+    highest_cents: number | null; median_cents: number | null; match_confidence: string } | null;
+};
+
+export type ProfitResult = {
+  inputs: Record<string, number>; total_purchase_cost_cents: number; gross_revenue_cents: number;
+  marketplace_fees_cents: number; payment_fees_cents: number; outbound_shipping_cents: number; packaging_cents: number;
+  other_costs_cents: number; total_selling_costs_cents: number; profit_before_tax_cents: number; tax_cents: number;
+  net_profit_cents: number; net_profit_per_unit_cents: number; margin_pct: number | null; roi_pct: number | null;
+  break_even_resale_cents: number | null;
+};
+
+export type Opportunity = {
+  product_id: number; product: string; language: string; is_demo: boolean; score: number;
+  status: "excellent" | "interesting" | "neutral" | "risky" | "not_profitable" | "insufficient_data"; status_label: string;
+  purchase: { price_cents: number; shop: string | null; observed_at: string | null; actual: boolean; basis: string } | null;
+  market: MarketSummary;
+  scenarios: ({ basis: string; from_market: boolean } & Record<"conservative" | "normal" | "optimistic", ProfitResult>) | null;
+  components: { key: string; label: string; max: number; score: number; reason: string; has_data: boolean }[];
+  notes: string[];
+};
+
+export type AppSettings = {
+  currency: string; country: string; timezone: string; theme: "dark" | "light";
+  marketplace_fee_pct: number; payment_fee_pct: number; payment_fee_fixed_cents: number; outbound_shipping_cents: number;
+  packaging_cents: number; other_costs_cents: number; tax_pct: number;
+  min_profit_cents: number; min_margin_pct: number; min_roi_pct: number;
+};
