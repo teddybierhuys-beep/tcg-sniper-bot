@@ -8,3 +8,7 @@ from app.models.shop import ConnectionStatus, MonitoringMethod, Shop, ShopRestri
 from app.models.user import User, UserSession  # noqa: F401
 from app.models.planning import ProductWatchlist, ReleaseSchedule, ScheduleStatus  # noqa: F401
 from app.models.market import MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence  # noqa: F401
+from app.models.purchasing import (  # noqa: F401
+    ACTIVE_STATUSES, RESERVING_STATUSES, AcquisitionPlan, AcquisitionPlanLine, BudgetAllocation, BudgetScope, PlanStatus,
+    PurchaseHistory, PurchasePreparation, PurchaseStatus, SupplierLead, SupplierQuote, SupplierStatus,
+)

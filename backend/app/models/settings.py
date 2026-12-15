@@ -27,3 +27,6 @@ class UserSettings(TimestampMixin, Base):
     min_profit_cents: Mapped[int] = mapped_column(Integer, default=1000, server_default=text("1000"), nullable=False)
     min_margin_pct: Mapped[float] = mapped_column(Numeric(5, 2), default=15, server_default=text("15"), nullable=False)
     min_roi_pct: Mapped[float] = mapped_column(Numeric(6, 2), default=20, server_default=text("20"), nullable=False)
+    # Budget (None = not configured: purchases are then flagged, not silently allowed)
+    total_budget_cents: Mapped[int | None] = mapped_column(Integer)
+    max_purchase_cents: Mapped[int | None] = mapped_column(Integer)

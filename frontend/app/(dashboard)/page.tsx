@@ -14,9 +14,9 @@ type Overview = {
   demo_data_present: boolean;
   last_scan_at: string | null;
   counts: Record<
-    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total" | "unread_alerts" | "opportunities" | "potential_profit_cents",
+    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total" | "unread_alerts" | "opportunities" | "potential_profit_cents" | "purchases_active" | "purchases_ready",
     number
-  > & { opportunities_include_demo: boolean };
+  > & { opportunities_include_demo: boolean; budget_remaining_cents: number | null; budget_total_cents: number | null };
   pending_modules: Record<string, string>;
   upcoming_releases: { id: number; name: string; code: string; language: string; release_date: string; days_until: number; is_demo: boolean }[];
   recent_price_changes: { product: string; shop: string | null; kind: string; old_price_cents: number; new_price_cents: number; currency: string; observed_at: string; source: string; is_demo: boolean }[];
@@ -89,8 +89,9 @@ export default function OverviewPage() {
         <StatTile label="Opportunities" value={<span className="flex items-center gap-1.5">{counts.opportunities}{counts.opportunities_include_demo && <DemoBadge />}</span>} icon={Radar} hint="Rated Interesting or Excellent" />
         <StatTile label="Potential profit" value={formatMoney(counts.potential_profit_cents)} icon={TrendingUp} hint="Theoretical: normal scenario × desired quantity" />
         <StatTile label="Inventory value" value={null} icon={Boxes} pending={pending.inventory_value} />
-        <StatTile label="Available budget" value={null} icon={Wallet} pending={pending.available_budget} />
-        <StatTile label="Purchases" value={null} icon={ShoppingCart} pending={pending.purchasing_activity} />
+        <StatTile label="Available budget" value={counts.budget_total_cents == null ? "Not set" : formatMoney(counts.budget_remaining_cents)} icon={Wallet}
+          hint={counts.budget_total_cents == null ? "Set a total budget on the Purchases page" : `Of ${formatMoney(counts.budget_total_cents)} total, after reserved and spent`} />
+        <StatTile label="Open purchases" value={counts.purchases_active} icon={ShoppingCart} hint={`${counts.purchases_ready} ready for your review or confirmed`} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">

@@ -13,9 +13,7 @@ from app.models import (
 
 # Modules that feed Overview tiles but are built in later phases.
 PENDING_MODULES = {
-    "purchasing_activity": "Purchase Manager (Phase 5)",
     "inventory_value": "Inventory Manager (Phase 6)",
-    "available_budget": "Budget Manager (Phase 6)",
 }
 
 
@@ -130,6 +128,16 @@ def build_overview(db: Session, days: int = 30) -> dict:
         p = db.get(Product, e["product_id"])
         potential += e["scenarios"]["normal"]["net_profit_per_unit_cents"] * max(p.desired_quantity or 1, 1)
     counts["potential_profit_cents"] = potential
+
+    from app.models import ACTIVE_STATUSES, PurchasePreparation, PurchaseStatus
+    from app.services.purchasing import budget_status
+    counts["purchases_active"] = db.scalar(select(func.count(PurchasePreparation.id))
+                                           .where(PurchasePreparation.status.in_(ACTIVE_STATUSES)))
+    counts["purchases_ready"] = db.scalar(select(func.count(PurchasePreparation.id)).where(
+        PurchasePreparation.status.in_((PurchaseStatus.ready_for_review, PurchaseStatus.user_confirmed))))
+    budget = budget_status(db, get_or_create_settings(db))
+    counts["budget_remaining_cents"] = budget["remaining_cents"]
+    counts["budget_total_cents"] = budget["total_cents"]
 
     return {
         "generated_at": now.isoformat(),

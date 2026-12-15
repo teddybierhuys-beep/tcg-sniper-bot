@@ -28,6 +28,8 @@ def _iso(dt):
 def best_purchase(db: Session, product: Product, snapshots=None) -> dict | None:
     snaps = [s for s in (snapshots if snapshots is not None else latest_snapshots(db))
              if s.product_id == product.id and s.stock_status == StockStatus.in_stock and s.price_cents is not None]
+    # A shop whose terms forbid resale is never a purchase source for a reselling opportunity.
+    snaps = [s for s in snaps if not any(r.kind == "no_resale" for r in db.get(Shop, s.shop_id).restrictions)]
     if snaps:
         best = min(snaps, key=lambda s: s.price_cents)
         shop = db.get(Shop, best.shop_id)

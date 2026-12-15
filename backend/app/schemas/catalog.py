@@ -242,6 +242,8 @@ class ShopIn(BaseModel):
     connection_status: ConnectionStatus = ConnectionStatus.unverified
     terms_notes: str | None = Field(default=None, max_length=5000)
     terms_checked_at: datetime | None = None
+    default_shipping_cents: int | None = Field(default=None, ge=0, le=100_000)
+    free_shipping_from_cents: int | None = Field(default=None, ge=0, le=10_000_000)
 
     _s = field_validator("name", "terms_notes", mode="before")(_strip)
 
@@ -266,6 +268,8 @@ class ShopOut(BaseModel):
     last_error: str | None
     automation_permitted: bool = False
     scan_interval_minutes: int = 30
+    default_shipping_cents: int | None = None
+    free_shipping_from_cents: int | None = None
     is_demo: bool
     restrictions: list[RestrictionOut] = []
     watched_products: int = 0

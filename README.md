@@ -64,6 +64,24 @@ or pays on its own: every order is confirmed by you.
   profit, margin, ROI, liquidity, price stability, availability, saturation, data quality).
   Market value uses verified completed sales only; without them a product can't rise above
   *Neutral*. Your minimum profit / margin / ROI are configurable.
+- **Purchase Manager** – prepare a purchase (from the Opportunity Scanner or by hand) and the
+  app checks: fresh in-stock observation (≤ 60 min), current price, your maximum price, the
+  shop's purchase limit, your maximum quantity (bought + reserved), total budget, per-purchase
+  limit, set/product/shop budgets, expected profit, and shop rules (no resale = blocked).
+  Statuses: *Detected → Needs attention / Ready for your review → In your cart → Confirmed by
+  you → Ordered* (or Failed / Cancelled). Confirming re-runs every check and needs an explicit
+  tick. **The app never adds to a cart, orders or pays**: you buy on the shop's website and
+  then register what you actually paid. Only one open purchase per product + shop.
+  Budget: total, reserved (open purchases), spent (registered orders), remaining.
+- **Multi-Shop Acquisition** – spreads a quantity over shops with stock, within each shop's
+  limit, your maximum quantity and your budget, including shipping (with free-shipping
+  thresholds). Strategies: *cheapest total* or *fewest shops*. Shops whose terms forbid
+  resale are left out. Saving and confirming a plan creates normal purchases to review.
+- **Bulk purchase** – compares buying N units at retail with the supplier quotes you entered
+  (minimum quantity, expiry, resale permission, verified or not).
+- **Wholesale Finder** – your own list of distributors/wholesalers: requirements, minimum
+  order, contact status (lead → contacted → account requested → approved/rejected), quotes.
+  Nothing is looked up or invented automatically; "verified" requires a source link.
 - **History is protected** – products and shops with stock/price history cannot be deleted
   (switch monitoring off instead), so no data is lost.
 - **Database** – SQLite in development, PostgreSQL-ready, managed with Alembic migrations.
@@ -153,7 +171,7 @@ a manual-link workflow. See `docs/data-sources.md`.
 | 2 | Set Manager, Product Manager, Shop Manager, Release Planner | ✅ |
 | 3 | Scanner, stock snapshots, scheduling, retailer adapters | ✅ |
 | 4 | Market intelligence, price history, profit calculator, opportunity score | ✅ |
-| 5 | Purchase Manager, multi-shop acquisition, bulk purchasing, wholesale finder | next |
-| 6 | Inventory, budget, deal history | |
+| 5 | Purchase Manager, multi-shop acquisition, bulk purchasing, wholesale finder | ✅ |
+| 6 | Inventory, budget, deal history | next |
 | 7 | Telegram, restock intelligence, saturation detector, AI Analyst | |
 | 8 | Hardening, deployment | |

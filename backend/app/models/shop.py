@@ -46,6 +46,8 @@ class Shop(TimestampMixin, Base):
     automation_permitted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     scan_interval_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"), nullable=False)
     next_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    default_shipping_cents: Mapped[int | None] = mapped_column(Integer)          # per order
+    free_shipping_from_cents: Mapped[int | None] = mapped_column(Integer)
     consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 

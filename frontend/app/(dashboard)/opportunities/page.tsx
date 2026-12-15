@@ -47,6 +47,12 @@ function Breakdown({ o }: { o: Opportunity }) {
           </>
         )}
         {o.notes.map((n) => <Alert key={n} kind="info">{n}</Alert>)}
+        {o.purchase?.actual && o.purchase.shop_id && (
+          <Link href={`/purchases?product=${o.product_id}&shop=${o.purchase.shop_id}`}
+            className="inline-block rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500">
+            Prepare purchase at {o.purchase.shop}
+          </Link>
+        )}
         <p className="text-[11px] text-zinc-500">Market data: {o.market.completed_sales ? `${o.market.completed_sales.count} verified sales` : "no verified sales"}, latest {timeAgo(o.market.last_observation_at)}. Fees and thresholds come from <Link className="underline" href="/settings">Settings</Link>.</p>
       </div>
     </div>

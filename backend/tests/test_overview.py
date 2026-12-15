@@ -8,11 +8,12 @@ from app.models import (
 def test_empty_database_shows_zeros_not_fake_data(auth_client):
     data = auth_client.get("/api/overview").json()
     assert data["demo_data_present"] is False
-    assert all(v == 0 for v in data["counts"].values())
+    assert all(v in (0, None) for v in data["counts"].values())  # None = budget not set
     assert data["recent_price_changes"] == [] and data["recent_scans"] == []
     assert data["charts"]["stock_availability"] == []
     # Modules not built yet are reported as pending, not as zero.
-    assert "available_budget" in data["pending_modules"]
+    assert "inventory_value" in data["pending_modules"]
+    assert data["counts"]["purchases_active"] == 0 and data["counts"]["budget_total_cents"] is None
 
 
 def test_in_stock_uses_latest_snapshot_only(auth_client, db):

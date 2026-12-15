@@ -47,6 +47,8 @@ export type Shop = {
   connection_status: "unverified" | "active" | "paused" | "error" | "unsupported";
   terms_notes: string | null; terms_checked_at: string | null; last_successful_scan_at: string | null;
   last_error: string | null; is_demo: boolean; restrictions: Restriction[]; watched_products: number;
+  automation_permitted?: boolean; scan_interval_minutes?: number;
+  default_shipping_cents: number | null; free_shipping_from_cents: number | null;
 };
 
 export type MatchResult = {
@@ -91,7 +93,7 @@ export type ProfitResult = {
 export type Opportunity = {
   product_id: number; product: string; language: string; is_demo: boolean; score: number;
   status: "excellent" | "interesting" | "neutral" | "risky" | "not_profitable" | "insufficient_data"; status_label: string;
-  purchase: { price_cents: number; shop: string | null; observed_at: string | null; actual: boolean; basis: string } | null;
+  purchase: { price_cents: number; shop: string | null; shop_id: number | null; observed_at: string | null; actual: boolean; basis: string } | null;
   market: MarketSummary;
   scenarios: ({ basis: string; from_market: boolean } & Record<"conservative" | "normal" | "optimistic", ProfitResult>) | null;
   components: { key: string; label: string; max: number; score: number; reason: string; has_data: boolean }[];
@@ -103,4 +105,75 @@ export type AppSettings = {
   marketplace_fee_pct: number; payment_fee_pct: number; payment_fee_fixed_cents: number; outbound_shipping_cents: number;
   packaging_cents: number; other_costs_cents: number; tax_pct: number;
   min_profit_cents: number; min_margin_pct: number; min_roi_pct: number;
+};
+
+export type PurchaseCheck = { key: string; label: string; ok: boolean; blocking: boolean; detail: string };
+
+export type PurchaseStatus = "detected" | "evaluating" | "ready_for_review" | "cart_prepared" | "user_confirmed" | "ordered" | "failed" | "cancelled";
+
+export type Purchase = {
+  id: number; product_id: number; product: string; language: string; shop_id: number; shop: string;
+  acquisition_plan_id: number | null; quantity: number; unit_price_cents: number | null; shipping_cents: number;
+  total_cents: number | null; expected_profit_cents: number | null; opportunity_score: number | null;
+  product_url: string | null; status: PurchaseStatus; checks: PurchaseCheck[]; checked_at: string | null;
+  user_confirmed: boolean; confirmed_at: string | null; ordered_at: string | null; order_reference: string | null;
+  status_note: string | null; is_demo: boolean; created_at: string; confirmed?: boolean;
+};
+
+export type PurchaseHistoryRow = {
+  id: number; preparation_id: number | null; product_id: number; product: string; shop_id: number | null; shop: string | null;
+  quantity: number; unit_price_cents: number; shipping_cents: number; total_cents: number;
+  order_reference: string | null; ordered_at: string; is_demo: boolean;
+};
+
+export type BudgetAllocationRow = {
+  id: number; scope: "set" | "product" | "shop"; scope_id: number; name: string | null; limit_cents: number;
+  used_cents: number; remaining_cents: number; notes: string | null;
+};
+
+export type Budget = {
+  total_cents: number | null; reserved_cents: number; spent_cents: number; remaining_cents: number | null;
+  max_purchase_cents: number | null; allocations: BudgetAllocationRow[];
+};
+
+export type PlanLine = {
+  shop_id: number; shop: string; quantity: number; unit_price_cents: number; shipping_cents: number; line_total_cents: number;
+  limit_quantity: number | null; limit_reason: string | null; is_demo?: boolean; notes?: string[];
+  id?: number; confirmed_quantity?: number;
+};
+
+export type PlanSummary = {
+  requested: number; planned_units: number; shortfall: number; shops_used: number; subtotal_cents: number;
+  shipping_cents: number; total_cents: number; avg_unit_cost_cents: number | null; expected_profit_cents: number | null;
+  expected_roi_pct: number | null; profit_basis: string; budget_remaining_cents: number | null;
+  excluded: { shop_id: number; shop: string; reason: string }[]; warnings: string[]; includes_demo: boolean;
+};
+
+export type PlanPreview = { product_id: number; product: string; strategy: "cheapest" | "fewest_shops"; lines: PlanLine[]; summary: PlanSummary };
+
+export type SavedPlan = {
+  id: number; product_id: number; product: string; desired_quantity: number; strategy: string;
+  status: "draft" | "confirmed" | "cancelled"; summary: PlanSummary; notes: string | null; created_at: string; lines: PlanLine[];
+};
+
+export type Quote = {
+  id: number; supplier_id: number; product_id: number | null; product: string | null; description: string;
+  unit_price_cents: number; minimum_quantity: number | null; shipping_cents: number | null; valid_until: string | null;
+  received_at: string | null; expired: boolean; resale_permitted: boolean | null; notes: string | null;
+};
+
+export type Supplier = {
+  id: number; name: string; website: string | null; country: string | null; contact_email: string | null;
+  contact_phone: string | null; business_requirements: string | null; product_categories: string | null;
+  minimum_order: string | null; shipping_conditions: string | null;
+  status: "lead" | "contacted" | "applied" | "approved" | "rejected"; verified: boolean; source_url: string | null;
+  last_verified_at: string | null; notes: string | null; quotes: Quote[];
+};
+
+export type SourceComparison = {
+  product_id: number; product: string; quantity: number; retail: PlanPreview;
+  quotes: { quote_id: number; supplier_id: number; supplier: string; supplier_status: string; verified: boolean; description: string;
+    units: number; unit_price_cents: number; shipping_cents: number | null; total_cents: number; avg_unit_cost_cents: number;
+    expected_profit_cents: number | null; valid_until: string | null; usable: boolean; problems: string[] }[];
+  cheapest: { source: string; avg_unit_cost_cents: number; text: string } | null;
 };

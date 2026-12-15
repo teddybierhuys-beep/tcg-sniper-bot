@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ExternalLink, Pencil, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, Card, DemoBadge, EmptyState, Input, PageHeader, Select, Textarea } from "@/components/ui";
-import { api, formatDate, timeAgo } from "@/lib/api";
+import { api, centsToEuros, eurosToCents, formatDate, formatMoney, timeAgo } from "@/lib/api";
 import type { Shop } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
@@ -29,6 +29,7 @@ function ShopForm({ shop, onSaved, onCancel }: { shop?: Shop; onSaved: () => voi
     name: shop?.name ?? "", website: shop?.website ?? "https://", country: shop?.country ?? "NL",
     monitoring_method: shop?.monitoring_method ?? "manual", connection_status: shop?.connection_status ?? "unverified",
     terms_notes: shop?.terms_notes ?? "", terms_checked: shop?.terms_checked_at?.slice(0, 10) ?? "",
+    shipping: centsToEuros(shop?.default_shipping_cents), free_from: centsToEuros(shop?.free_shipping_from_cents),
   });
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
@@ -36,10 +37,13 @@ function ShopForm({ shop, onSaved, onCancel }: { shop?: Shop; onSaved: () => voi
     <form className="space-y-3" onSubmit={async (e) => {
       e.preventDefault();
       try {
-        const { terms_checked, ...rest } = f;
+        const { terms_checked, shipping, free_from, ...rest } = f;
+        const ship = eurosToCents(shipping), free = eurosToCents(free_from);
+        if (Number.isNaN(ship) || Number.isNaN(free)) { setError("Enter shipping amounts like 4,95"); return; }
         await api(shop ? `/api/shops/${shop.id}` : "/api/shops", {
           method: shop ? "PUT" : "POST",
-          body: JSON.stringify({ ...rest, terms_notes: f.terms_notes || null, terms_checked_at: terms_checked ? `${terms_checked}T00:00:00Z` : null }),
+          body: JSON.stringify({ ...rest, terms_notes: f.terms_notes || null, terms_checked_at: terms_checked ? `${terms_checked}T00:00:00Z` : null,
+            default_shipping_cents: ship, free_shipping_from_cents: free }),
         });
         onSaved();
       } catch (err) { setError(err instanceof Error ? err.message : "Could not save"); }
@@ -60,6 +64,10 @@ function ShopForm({ shop, onSaved, onCancel }: { shop?: Shop; onSaved: () => voi
       <p className="text-xs text-zinc-500">“Active” is set by the scanner only after a successful, tested scan (Phase 3). It can’t be set by hand.</p>
       <Textarea label="Terms & automation notes" value={f.terms_notes} onChange={set("terms_notes")} placeholder="What do the shop's terms say about automated access, purchase limits and resale?" />
       <Input label="Terms last checked on" type="date" value={f.terms_checked} onChange={set("terms_checked")} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input label="Shipping cost per order (€, optional)" inputMode="decimal" value={f.shipping} onChange={set("shipping")} placeholder="4,95" />
+        <Input label="Free shipping from (€, optional)" inputMode="decimal" value={f.free_from} onChange={set("free_from")} placeholder="50,00" />
+      </div>
       {error && <Alert>{error}</Alert>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
@@ -156,6 +164,7 @@ export default function ShopsPage() {
                 <dt className="text-zinc-500">Terms checked</dt><dd>{s.terms_checked_at ? formatDate(s.terms_checked_at) : "never"}</dd>
                 <dt className="text-zinc-500">Last successful scan</dt><dd>{timeAgo(s.last_successful_scan_at)}</dd>
                 <dt className="text-zinc-500">Last error</dt><dd className="truncate">{s.last_error ?? "none"}</dd>
+                <dt className="text-zinc-500">Shipping</dt><dd>{s.default_shipping_cents == null ? "not set" : formatMoney(s.default_shipping_cents)}{s.free_shipping_from_cents != null ? ` (free from ${formatMoney(s.free_shipping_from_cents)})` : ""}</dd>
               </dl>
               <div className="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
                 <div className="mb-1 flex items-center justify-between">
