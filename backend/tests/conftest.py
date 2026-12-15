@@ -4,7 +4,8 @@ from pathlib import Path
 
 # Point the app at a throwaway database BEFORE the app is imported.
 _tmp = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+# TEST_DATABASE_URL lets the suite run against PostgreSQL too (see docs/deployment.md).
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{_tmp}/test.db")
 os.environ["SECRET_KEY"] = "test-secret"
 os.environ["SCHEDULER_ENABLED"] = "false"
 

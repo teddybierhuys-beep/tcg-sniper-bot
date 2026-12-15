@@ -50,7 +50,7 @@ def upgrade() -> None:
         batch_op.add_column(sa.Column('duration_ms', sa.Integer(), nullable=True))
 
     with op.batch_alter_table('shops', schema=None) as batch_op:
-        batch_op.add_column(sa.Column('automation_permitted', sa.Boolean(), server_default=sa.text('0'), nullable=False))
+        batch_op.add_column(sa.Column('automation_permitted', sa.Boolean(), server_default=sa.false(), nullable=False))
         batch_op.add_column(sa.Column('scan_interval_minutes', sa.Integer(), server_default=sa.text('(30)'), nullable=False))
         batch_op.add_column(sa.Column('next_scan_at', sa.DateTime(timezone=True), nullable=True))
         batch_op.add_column(sa.Column('consecutive_failures', sa.Integer(), server_default=sa.text('0'), nullable=False))

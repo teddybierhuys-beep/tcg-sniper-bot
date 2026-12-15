@@ -5,8 +5,9 @@ It monitors Pokémon TCG products across retailers, tracks prices and stock, cal
 real net profit and alerts you to worthwhile purchasing opportunities. It never buys
 or pays on its own: every order is confirmed by you.
 
-> **Status: Phase 4 (market intelligence) complete.** Market prices, price history, profit
-> calculator and an explained opportunity score. See [Roadmap](#roadmap) for what comes next.
+> **Status: all phases (0–8) built.** All 18 pages work. The app has been hardened and is
+> ready to deploy, but it has **not** been deployed. Telegram, the AI Analyst and retailer
+> scanning have not been tested against the live services yet. See [Roadmap](#roadmap).
 
 ## What works today
 
@@ -155,9 +156,11 @@ npm run dev
 | Business logic | services | `backend/app/services` |
 | Retailer adapters | one class per data source | `backend/app/adapters` |
 | Scanner | polite HTTP client + scan runner | `backend/app/scanners` |
-| Notifications | (Phase 7) | `backend/app/notifications` |
+| Notifications | Telegram, alerts | `backend/app/services/telegram.py`, `alerts.py` |
 | Frontend | Next.js, React, TypeScript, Tailwind, Recharts | `frontend` |
 | Research notes | which data sources are allowed | `docs/data-sources.md` |
+| Deployment | Docker, docker-compose, Render Blueprint | `docs/deployment.md` |
+| Security | what is protected and how | `docs/security.md` |
 
 The browser only talks to the Next.js server; requests to `/api/...` are forwarded to the
 backend. Money is stored in whole euro cents so profit maths never has rounding errors.
@@ -165,7 +168,9 @@ backend. Money is stored in whole euro cents so profit maths never has rounding 
 ## Tests
 
 ```bash
-cd backend && .venv/bin/python -m pytest      # backend tests
+cd backend && .venv/bin/python -m pytest      # backend tests (SQLite)
+# the same tests against PostgreSQL (uses an empty test database):
+TEST_DATABASE_URL=postgresql+psycopg://user:pw@localhost/sniper_test .venv/bin/python -m pytest
 cd frontend && npm run lint && npm run build  # frontend checks
 ```
 
@@ -182,6 +187,10 @@ For PostgreSQL use `pg_dump`.
 - No payment details are ever stored. The app never completes a payment.
 - Session cookies are `HttpOnly` and `SameSite=Lax`; set `COOKIE_SECURE=true` when served over HTTPS.
 - Sensitive values (passwords, tokens, cookies) are filtered out of logs.
+- Every API route except health and login requires a login (checked by a test).
+- Requests that change data must come from the app's own address (blocks cross-site attacks).
+- With `ENVIRONMENT=production` the backend refuses to start with unsafe settings.
+- Full details: [`docs/security.md`](docs/security.md).
 
 ## Operating rules
 
@@ -202,4 +211,4 @@ a manual-link workflow. See `docs/data-sources.md`.
 | 5 | Purchase Manager, multi-shop acquisition, bulk purchasing, wholesale finder | ✅ |
 | 6 | Inventory, budget, deal history | ✅ |
 | 7 | Telegram, restock intelligence, saturation detector, AI Analyst | ✅ |
-| 8 | Hardening, deployment | next |
+| 8 | Hardening, security tests, PostgreSQL check, deployment files | ✅ (not deployed) |

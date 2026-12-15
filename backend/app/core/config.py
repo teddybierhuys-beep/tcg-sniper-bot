@@ -1,6 +1,7 @@
 """Application settings, read from environment variables or backend/.env."""
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,6 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "Pokémon Sniper"
+    environment: str = "development"   # "production" switches on the strict start-up checks
     database_url: str = "sqlite:///./pokemon_sniper.db"
     secret_key: str = "change-me"
     session_hours: int = 72
@@ -35,6 +37,29 @@ class Settings(BaseSettings):
     # AI Analyst (optional)
     anthropic_api_key: str = ""
     analyst_model: str = "claude-opus-5-5"
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        """Hosting providers hand out postgres:// or postgresql:// URLs; use the psycopg 3 driver."""
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix):]
+        return v
+
+
+def production_problems(cfg: "Settings") -> list[str]:
+    """Settings that are unsafe when the app is reachable from the internet."""
+    problems = []
+    if not cfg.cookie_secure:
+        problems.append("COOKIE_SECURE must be true (the app must be served over HTTPS)")
+    if cfg.secret_key in ("", "change-me") or len(cfg.secret_key) < 32:
+        problems.append("SECRET_KEY must be a long random value (at least 32 characters)")
+    if not cfg.frontend_origin.startswith("https://"):
+        problems.append("FRONTEND_ORIGIN must be the https:// address of the frontend")
+    if cfg.database_url.startswith("sqlite"):
+        problems.append("DATABASE_URL should point to PostgreSQL in production")
+    return problems
 
 
 @lru_cache

@@ -1,0 +1,73 @@
+# Render Blueprint for Pokémon Sniper. PREPARED, NOT DEPLOYED.
+# See docs/deployment.md before using it. It creates paid resources.
+projects:
+  - name: pokemon-sniper
+    environments:
+      - name: production
+        services:
+          - type: web
+            name: sniper-api
+            runtime: python
+            region: frankfurt
+            plan: 0.5c-512mb
+            rootDir: backend
+            buildCommand: pip install -r requirements.txt
+            preDeployCommand: alembic upgrade head
+            # One worker and one instance: the scheduler runs inside this process.
+            startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'
+            healthCheckPath: /api/health
+            numInstances: 1
+            envVars:
+              - key: PYTHON_VERSION
+                value: 3.13.1
+              - key: ENVIRONMENT
+                value: production
+              - key: COOKIE_SECURE
+                value: "true"
+              - key: SECRET_KEY
+                generateValue: true
+              - key: DATABASE_URL
+                fromDatabase:
+                  name: sniper-db
+                  property: connectionString
+              # The https:// address of sniper-web, e.g. https://sniper-web.onrender.com
+              - key: FRONTEND_ORIGIN
+                sync: false
+              - key: TELEGRAM_BOT_TOKEN
+                sync: false
+              - key: ANTHROPIC_API_KEY
+                sync: false
+              - key: EBAY_CLIENT_ID
+                sync: false
+              - key: EBAY_CLIENT_SECRET
+                sync: false
+
+          - type: web
+            name: sniper-web
+            runtime: node
+            region: frankfurt
+            plan: 0.5c-512mb
+            rootDir: frontend
+            buildCommand: npm ci && npm run build
+            startCommand: npx next start -p $PORT
+            healthCheckPath: /login
+            envVars:
+              - key: NODE_VERSION
+                value: "22"
+              - key: NEXT_TELEMETRY_DISABLED
+                value: "1"
+              # Private address of the API; /api/* is forwarded there.
+              - key: BACKEND_HOSTPORT
+                fromService:
+                  type: web
+                  name: sniper-api
+                  property: hostport
+
+        databases:
+          - name: sniper-db
+            plan: 0.1c-256mb
+            region: frankfurt
+            postgresMajorVersion: "16"
+            databaseName: pokemon_sniper
+            user: sniper
+            ipAllowList: []   # private network only
