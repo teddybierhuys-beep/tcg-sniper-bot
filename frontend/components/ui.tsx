@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { LucideIcon } from "lucide-react";
 
 export function Card({ title, subtitle, action, children, className = "" }: {
@@ -65,15 +66,18 @@ export function Button({ variant = "primary", className = "", ...props }:
   return <button className={`rounded-md px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed ${styles} ${className}`} {...props} />;
 }
 
-export function Input({ label, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+export function Input({ label, id, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  const auto = useId();
+  const inputId = id ?? auto;
   return (
-    <label className="block">
-      <span className="mb-1 block text-sm font-medium">{label}</span>
+    <div className="block">
+      {label && <label htmlFor={inputId} className="mb-1 block text-sm font-medium">{label}</label>}
       <input
+        id={inputId}
         className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950"
         {...props}
       />
-    </label>
+    </div>
   );
 }
 
@@ -84,4 +88,92 @@ export function Alert({ kind = "error", children }: { kind?: "error" | "success"
     info: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
   }[kind];
   return <div role={kind === "error" ? "alert" : "status"} className={`rounded-md border px-3 py-2 text-sm ${styles}`}>{children}</div>;
+}
+
+export function Select({ label, children, id, ...props }:
+  React.SelectHTMLAttributes<HTMLSelectElement> & { label?: string }) {
+  const auto = useId();
+  const selectId = id ?? auto;
+  const el = (
+    <select
+      id={selectId}
+      className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950"
+      {...props}
+    >
+      {children}
+    </select>
+  );
+  if (!label) return el;
+  return (
+    <div className="block">
+      <label htmlFor={selectId} className="mb-1 block text-sm font-medium">{label}</label>
+      {el}
+    </div>
+  );
+}
+
+export function Textarea({ label, id, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }) {
+  const auto = useId();
+  const areaId = id ?? auto;
+  return (
+    <div className="block">
+      <label htmlFor={areaId} className="mb-1 block text-sm font-medium">{label}</label>
+      <textarea
+        id={areaId}
+        rows={3}
+        className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950"
+        {...props}
+      />
+    </div>
+  );
+}
+
+export function Checkbox({ label, hint, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
+  return (
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-blue-600" {...props} />
+      <span>
+        {label}
+        {hint && <span className="block text-xs text-zinc-500">{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+const BADGE_TONES = {
+  gray: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+  blue: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300",
+  green: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300",
+  amber: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
+  red: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
+} as const;
+
+export function Badge({ tone = "gray", children, title }: { tone?: keyof typeof BADGE_TONES; children: React.ReactNode; title?: string }) {
+  return (
+    <span title={title} className={`inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${BADGE_TONES[tone]}`}>
+      {children}
+    </span>
+  );
+}
+
+export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-xl font-semibold">{title}</h1>
+        {description && <p className="mt-0.5 max-w-2xl text-sm text-zinc-500">{description}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function Table({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <table className="w-full text-left text-sm [&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3 [&_th]:py-2 [&_th]:text-xs [&_th]:font-medium [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-zinc-500 [&_thead]:border-b [&_thead]:border-zinc-200 dark:[&_thead]:border-zinc-800 [&_tbody_tr]:border-b [&_tbody_tr]:border-zinc-100 dark:[&_tbody_tr]:border-zinc-800/70 [&_tbody_tr:last-child]:border-0">
+        {children}
+      </table>
+    </div>
+  );
 }

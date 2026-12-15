@@ -5,8 +5,8 @@ It monitors Pokémon TCG products across retailers, tracks prices and stock, cal
 real net profit and alerts you to worthwhile purchasing opportunities. It never buys
 or pays on its own: every order is confirmed by you.
 
-> **Status: Phase 1 (foundation) complete.** Login, database, dashboard shell and a
-> working Overview page. See [Roadmap](#roadmap) for what comes next.
+> **Status: Phase 2 (product management) complete.** Sets, products, shops and the
+> release planner work end to end. See [Roadmap](#roadmap) for what comes next.
 
 ## What works today
 
@@ -19,6 +19,26 @@ or pays on its own: every order is confirmed by you.
   the dashboard. Every demo row is labelled **DEMO** and can be removed with one click
   without touching real data.
 - **Settings** – dark/light theme, password change.
+- **Set Manager** – create sets before release (name, code, language, region, release date,
+  status, description). A set with a release date gets a monitoring schedule automatically.
+- **Product Manager** – every product type (plus your own custom types), EAN/GTIN with
+  check-digit validation, official product code, target / max / expected resale price,
+  quantities, priority. Each language and variant is its own product.
+  - *Duplicate check*: matches on EAN first, then product code, then set code + exact name.
+    Name similarity is only shown as a suggestion and is never treated as the same product.
+  - *Shops & links*: link a product to shops with its product page URL and per-order limit.
+  - *Record check*: until automatic scanning exists, open the link and record stock and price
+    yourself. This is stored as real data (source "manual") and shows on the Overview.
+- **Shop Manager** – retailers with monitoring method, status, terms notes and rules/limits
+  (max per order, no resale, no automation, ...). A starter list of NL/EU retailers can be
+  added with one click; all start as *Unverified* (Pokémon Center as *No automation*).
+  "Active" can only be set by a real, successful scan, never by hand.
+- **Release Planner** – list and calendar view. Tick which products to watch; at the
+  scheduled time (default: the day before release, 00:00 Amsterdam time) monitoring switches
+  on automatically. Start now, pause or resume at any time. Prices and quantities can be
+  edited inline.
+- **History is protected** – products and shops with stock/price history cannot be deleted
+  (switch monitoring off instead), so no data is lost.
 - **Database** – SQLite in development, PostgreSQL-ready, managed with Alembic migrations.
 
 ## Starting the app (step by step)
@@ -103,8 +123,8 @@ a manual-link workflow. See `docs/data-sources.md`.
 |---|---|---|
 | 0 | Inspection & plan | ✅ |
 | 1 | Foundation: backend, database, login, dashboard, overview | ✅ |
-| 2 | Set Manager, Product Manager, Shop Manager, Release Planner | next |
-| 3 | Scanner, stock snapshots, scheduling, retailer adapters | |
+| 2 | Set Manager, Product Manager, Shop Manager, Release Planner | ✅ |
+| 3 | Scanner, stock snapshots, scheduling, retailer adapters | next |
 | 4 | Market intelligence, price history, profit calculator, opportunity score | |
 | 5 | Purchase Manager, multi-shop acquisition, bulk purchasing, wholesale finder | |
 | 6 | Inventory, budget, deal history | |

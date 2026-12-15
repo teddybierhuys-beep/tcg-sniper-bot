@@ -1,0 +1,71 @@
+"""Release schedules: automatic activation of monitoring before a release."""
+import logging
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import PokemonSet, Product, ReleaseSchedule, ScheduleStatus
+
+log = logging.getLogger(__name__)
+
+
+def default_monitoring_start(release_date: date, tz: str = "Europe/Amsterdam") -> datetime:
+    """Default rule from the brief: start monitoring one day before release, at midnight local time."""
+    local = datetime.combine(release_date - timedelta(days=1), time(0, 0), tzinfo=ZoneInfo(tz))
+    return local.astimezone(timezone.utc)
+
+
+def ensure_schedule(db: Session, pset: PokemonSet) -> ReleaseSchedule:
+    if pset.schedule is None:
+        pset.schedule = ReleaseSchedule(
+            monitoring_start_at=default_monitoring_start(pset.release_date) if pset.release_date else None)
+        db.flush()
+    return pset.schedule
+
+
+def _set_monitoring(db: Session, set_id: int, on: bool) -> int:
+    """Switch monitoring for the products the user selected for this release (monitor_on_release)."""
+    products = db.scalars(select(Product).where(Product.set_id == set_id, Product.monitor_on_release)).all()
+    for p in products:
+        p.is_monitored = on
+        for w in p.watchlists:
+            w.is_active = on
+    return len(products)
+
+
+def activate(db: Session, schedule: ReleaseSchedule, now: datetime | None = None) -> int:
+    schedule.status = ScheduleStatus.active
+    schedule.activated_at = now or datetime.now(timezone.utc)
+    count = _set_monitoring(db, schedule.set_id, True)
+    db.commit()
+    log.info("Release schedule %s activated: monitoring %d products", schedule.id, count)
+    return count
+
+
+def pause(db: Session, schedule: ReleaseSchedule) -> int:
+    schedule.status = ScheduleStatus.paused
+    count = _set_monitoring(db, schedule.set_id, False)
+    db.commit()
+    return count
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def activate_due(db: Session, now: datetime | None = None) -> list[int]:
+    """Activate every planned, auto-activating schedule whose start time has passed."""
+    now = now or datetime.now(timezone.utc)
+    due = db.scalars(select(ReleaseSchedule).where(
+        ReleaseSchedule.status == ScheduleStatus.planned,
+        ReleaseSchedule.auto_activate,
+        ReleaseSchedule.monitoring_start_at.is_not(None),
+    )).all()
+    activated = []
+    for s in due:
+        if _aware(s.monitoring_start_at) <= now:
+            activate(db, s, now)
+            activated.append(s.id)
+    return activated

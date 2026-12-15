@@ -1,7 +1,7 @@
 import enum
-from datetime import date, datetime
+from datetime import date
 
-from sqlalchemy import Boolean, Date, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, Enum, false, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
@@ -24,12 +24,13 @@ class PokemonSet(TimestampMixin, Base):
     language: Mapped[str] = mapped_column(String(8), nullable=False)  # e.g. EN, NL, DE, JP
     region: Mapped[str | None] = mapped_column(String(32))
     release_date: Mapped[date | None] = mapped_column(Date, index=True)
-    monitoring_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     description: Mapped[str | None] = mapped_column(Text)
     status: Mapped[SetStatus] = mapped_column(Enum(SetStatus, native_enum=False), default=SetStatus.upcoming)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
     products: Mapped[list["Product"]] = relationship(back_populates="set")
+    schedule: Mapped["ReleaseSchedule | None"] = relationship(  # noqa: F821
+        back_populates="set", cascade="all, delete-orphan", uselist=False)
 
 
 class ProductCategory(TimestampMixin, Base):
@@ -64,11 +65,16 @@ class Product(TimestampMixin, Base):
     max_quantity: Mapped[int | None] = mapped_column(Integer)
     priority: Mapped[int] = mapped_column(Integer, default=3, nullable=False)  # 1 (high) .. 5 (low)
     is_monitored: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    # Chosen by the user in the Release Planner: switch monitoring on when the set's schedule activates.
+    monitor_on_release: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
     set: Mapped[PokemonSet | None] = relationship(back_populates="products")
     category: Mapped[ProductCategory | None] = relationship()
     identifiers: Mapped[list["ProductIdentifier"]] = relationship(back_populates="product", cascade="all, delete-orphan")
+    watchlists: Mapped[list["ProductWatchlist"]] = relationship(  # noqa: F821
+        back_populates="product", cascade="all, delete-orphan")
 
 
 class ProductIdentifier(TimestampMixin, Base):

@@ -8,10 +8,10 @@ export type NavItem = { label: string; href: string; icon: LucideIcon; built: bo
 // Pages appear as links only once they are built. The rest are listed as "coming".
 export const NAV_ITEMS: NavItem[] = [
   { label: "Overview", href: "/", icon: LayoutDashboard, built: true, phase: 1 },
-  { label: "Set Manager", href: "/sets", icon: Layers, built: false, phase: 2 },
-  { label: "Product Manager", href: "/products", icon: Package, built: false, phase: 2 },
-  { label: "Shop Manager", href: "/shops", icon: Store, built: false, phase: 2 },
-  { label: "Release Planner", href: "/releases", icon: CalendarDays, built: false, phase: 2 },
+  { label: "Set Manager", href: "/sets", icon: Layers, built: true, phase: 2 },
+  { label: "Product Manager", href: "/products", icon: Package, built: true, phase: 2 },
+  { label: "Shop Manager", href: "/shops", icon: Store, built: true, phase: 2 },
+  { label: "Release Planner", href: "/releases", icon: CalendarDays, built: true, phase: 2 },
   { label: "Live Stock", href: "/stock", icon: Activity, built: false, phase: 3 },
   { label: "Market Intelligence", href: "/market", icon: LineChart, built: false, phase: 4 },
   { label: "Price History", href: "/prices", icon: History, built: false, phase: 4 },

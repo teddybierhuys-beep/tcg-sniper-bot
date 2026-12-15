@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     session_cookie_name: str = "ps_session"
     login_rate_limit: str = "5/minute"
     default_rate_limit: str = "300/minute"
+    scheduler_enabled: bool = True
 
 
 @lru_cache

@@ -1,0 +1,165 @@
+"use client";
+
+import { useState } from "react";
+import { Search } from "lucide-react";
+import { Alert, Badge, Button, Checkbox, Input, Select, Textarea } from "@/components/ui";
+import { api, centsToEuros, eurosToCents } from "@/lib/api";
+import { LANGUAGES, type Category, type MatchResult, type PokemonSet, type Product } from "@/lib/types";
+
+type F = Record<
+  "name" | "set_id" | "category_id" | "language" | "variant" | "image_url" | "release_date" | "target" | "max" |
+  "resale" | "desired_quantity" | "max_quantity" | "priority" | "notes" | "ean" | "product_code", string
+> & { is_monitored: boolean; monitor_on_release: boolean };
+
+function toForm(p?: Product): F {
+  return {
+    name: p?.name ?? "", set_id: p?.set_id?.toString() ?? "", category_id: p?.category_id?.toString() ?? "",
+    language: p?.language ?? "EN", variant: p?.variant ?? "", image_url: p?.image_url ?? "",
+    release_date: p?.release_date ?? "", target: centsToEuros(p?.target_price_cents), max: centsToEuros(p?.max_price_cents),
+    resale: centsToEuros(p?.expected_resale_cents), desired_quantity: p?.desired_quantity?.toString() ?? "",
+    max_quantity: p?.max_quantity?.toString() ?? "", priority: (p?.priority ?? 3).toString(), notes: p?.notes ?? "",
+    ean: p?.ean ?? "", product_code: p?.product_code ?? "",
+    is_monitored: p?.is_monitored ?? false, monitor_on_release: p?.monitor_on_release ?? false,
+  };
+}
+
+const intOrNull = (s: string) => (s.trim() === "" ? null : Number(s));
+
+export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
+  product?: Product; sets: PokemonSet[]; categories: Category[];
+  onSaved: (p: Product) => void; onCancel: () => void;
+}) {
+  const [f, setF] = useState<F>(toForm(product));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [matches, setMatches] = useState<MatchResult[] | null>(null);
+  const set = (k: keyof F) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+    setF({ ...f, [k]: e.target.value });
+
+  async function checkDuplicates() {
+    const chosenSet = sets.find((s) => s.id === Number(f.set_id));
+    const r = await api<MatchResult[]>("/api/products/match", {
+      method: "POST",
+      body: JSON.stringify({ gtin: f.ean || null, product_code: f.product_code || null, name: f.name || null,
+        set_code: chosenSet?.code ?? null, language: f.language, variant: f.variant || null }),
+    });
+    setMatches(r.filter((m) => m.product_id !== product?.id));
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const money = { target: eurosToCents(f.target), max: eurosToCents(f.max), resale: eurosToCents(f.resale) };
+    if (Object.values(money).some((v) => Number.isNaN(v))) {
+      setError("Prices must be numbers like 54,99");
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = {
+        name: f.name, set_id: intOrNull(f.set_id), category_id: intOrNull(f.category_id), language: f.language,
+        variant: f.variant || null, image_url: f.image_url || null, release_date: f.release_date || null,
+        target_price_cents: money.target, max_price_cents: money.max, expected_resale_cents: money.resale,
+        desired_quantity: intOrNull(f.desired_quantity), max_quantity: intOrNull(f.max_quantity),
+        priority: Number(f.priority), is_monitored: f.is_monitored, monitor_on_release: f.monitor_on_release,
+        notes: f.notes || null, ean: f.ean || null, product_code: f.product_code || null,
+      };
+      const saved = await api<Product>(product ? `/api/products/${product.id}` : "/api/products", {
+        method: product ? "PUT" : "POST", body: JSON.stringify(body),
+      });
+      onSaved(saved);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <fieldset className="space-y-3">
+        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Product</legend>
+        <Input label="Product name" value={f.name} onChange={set("name")} required placeholder="e.g. Prismatic Evolutions Elite Trainer Box" />
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Select label="Set" value={f.set_id} onChange={set("set_id")}>
+            <option value="">— No set —</option>
+            {sets.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.code} · {s.language})</option>)}
+          </Select>
+          <Select label="Product type" value={f.category_id} onChange={set("category_id")}>
+            <option value="">— Choose —</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </Select>
+          <Select label="Language" value={f.language} onChange={set("language")}>
+            {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
+          </Select>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Input label="Variant (optional)" value={f.variant} onChange={set("variant")} placeholder="e.g. Pokémon Center exclusive" />
+          <Input label="Release date" type="date" value={f.release_date} onChange={set("release_date")} />
+          <Input label="Image URL (optional)" type="url" value={f.image_url} onChange={set("image_url")} />
+        </div>
+      </fieldset>
+
+      <fieldset className="space-y-3">
+        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Identification</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input label="EAN / GTIN" value={f.ean} onChange={set("ean")} inputMode="numeric" placeholder="13-digit barcode" />
+          <Input label="Official product code" value={f.product_code} onChange={set("product_code")} />
+        </div>
+        <div className="flex items-center gap-3">
+          <Button type="button" variant="secondary" onClick={() => void checkDuplicates()} className="flex items-center gap-1.5">
+            <Search size={14} /> Check for duplicates
+          </Button>
+          <span className="text-xs text-zinc-500">Matches on EAN first, then product code, then set + exact name.</span>
+        </div>
+        {matches && (matches.length === 0 ? (
+          <Alert kind="success">No existing product matches. Safe to add.</Alert>
+        ) : (
+          <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
+            <div className="font-medium">Possible existing products:</div>
+            {matches.map((m) => (
+              <div key={m.product_id} className="flex flex-wrap items-center gap-2">
+                <Badge tone={m.confidence === "suggestion" ? "amber" : "red"}>{m.confidence}</Badge>
+                <span>{m.product_name}</span>
+                <span className="text-xs text-zinc-500">{m.reason}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </fieldset>
+
+      <fieldset className="space-y-3">
+        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Buying targets</legend>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Input label="Target price (€)" value={f.target} onChange={set("target")} inputMode="decimal" placeholder="49,99" />
+          <Input label="Maximum price (€)" value={f.max} onChange={set("max")} inputMode="decimal" />
+          <Input label="Expected resale (€)" value={f.resale} onChange={set("resale")} inputMode="decimal" />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Input label="Desired quantity" type="number" min={0} value={f.desired_quantity} onChange={set("desired_quantity")} />
+          <Input label="Maximum quantity" type="number" min={0} value={f.max_quantity} onChange={set("max_quantity")} />
+          <Select label="Priority" value={f.priority} onChange={set("priority")}>
+            <option value="1">1 · Highest</option><option value="2">2 · High</option><option value="3">3 · Normal</option>
+            <option value="4">4 · Low</option><option value="5">5 · Lowest</option>
+          </Select>
+        </div>
+        <p className="text-xs text-zinc-500">Expected resale is your own estimate for now. Verified market prices arrive in Phase 4.</p>
+      </fieldset>
+
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Monitoring</legend>
+        <Checkbox label="Monitor this product now" checked={f.is_monitored} onChange={(e) => setF({ ...f, is_monitored: e.target.checked })} />
+        <Checkbox label="Start monitoring automatically at the set's release schedule"
+          hint="Used by the Release Planner: switched on one day before release (or at the start time you set)."
+          checked={f.monitor_on_release} onChange={(e) => setF({ ...f, monitor_on_release: e.target.checked })} />
+      </fieldset>
+
+      <Textarea label="Notes" value={f.notes} onChange={set("notes")} />
+      {error && <Alert>{error}</Alert>}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
+        <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save product"}</Button>
+      </div>
+    </form>
+  );
+}

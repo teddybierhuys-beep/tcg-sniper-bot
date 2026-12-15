@@ -45,3 +45,32 @@ export function timeAgo(iso: string | null | undefined): string {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return `${Math.floor(s / 86400)} d ago`;
 }
+
+/** "54,99" or "54.99" or "54" -> 5499. Empty -> null. Invalid -> NaN. */
+export function eurosToCents(input: string): number | null {
+  const s = input.trim().replace(/\s|€/g, "").replace(",", ".");
+  if (s === "") return null;
+  if (!/^\d+(\.\d{0,2})?$/.test(s)) return NaN;
+  return Math.round(parseFloat(s) * 100);
+}
+
+export function centsToEuros(cents: number | null | undefined): string {
+  return cents === null || cents === undefined ? "" : (cents / 100).toFixed(2).replace(".", ",");
+}
+
+/** ISO string -> value for <input type="datetime-local"> in the browser's time zone. */
+export function isoToLocalInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function localInputToIso(value: string): string | null {
+  return value ? new Date(value).toISOString() : null;
+}
+
+export function formatDate(d: string | null | undefined): string {
+  if (!d) return "—";
+  return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(new Date(d.length === 10 ? d + "T00:00:00" : d));
+}
