@@ -69,6 +69,8 @@ class PurchaseHistory(Base):
     total_cents: Mapped[int] = mapped_column(Integer, nullable=False)
     order_reference: Mapped[str | None] = mapped_column(String(120))
     ordered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    location: Mapped[str | None] = mapped_column(String(120))   # where you keep it
+    notes: Mapped[str | None] = mapped_column(Text)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
 

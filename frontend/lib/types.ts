@@ -177,3 +177,46 @@ export type SourceComparison = {
     expected_profit_cents: number | null; valid_until: string | null; usable: boolean; problems: string[] }[];
   cheapest: { source: string; avg_unit_cost_cents: number; text: string } | null;
 };
+
+export type SaleRow = {
+  id: number; quantity: number; sale_price_cents: number; platform: string; fees_cents: number; shipping_cost_cents: number;
+  other_costs_cents: number; sold_at: string; reference: string | null; notes: string | null; is_demo: boolean;
+  revenue_cents: number; selling_costs_cents: number; cost_basis_cents: number; profit_cents: number;
+};
+
+export type Lot = {
+  id: number; product_id: number; product: string; language: string; shop_id: number | null; shop: string | null;
+  source: "app" | "manual"; preparation_id: number | null; quantity: number; sold: number; remaining: number;
+  unit_price_cents: number; shipping_cents: number; total_cents: number; unit_cost_cents: number; cost_on_hand_cents: number;
+  unit_value_cents: number | null; value_basis: "market" | "estimate" | "unknown"; value_basis_text: string;
+  market_value_cents: number | null; unrealized_profit_cents: number | null; realized_profit_cents: number; revenue_cents: number;
+  ordered_at: string; order_reference: string | null; location: string | null; notes: string | null; is_demo: boolean;
+  sales: SaleRow[];
+};
+
+export type InventoryData = {
+  summary: {
+    lots: number; units_on_hand: number; units_sold: number; cost_on_hand_cents: number; market_value_cents: number | null;
+    unrealized_profit_cents: number | null; units_valued_by_market: number; units_valued_by_estimate: number;
+    units_without_value: number; revenue_cents: number; realized_profit_cents: number; includes_demo: boolean;
+  };
+  lots: Lot[];
+};
+
+export type Deal = {
+  id: number; product_id: number; product: string; language: string; shop_id: number | null; shop: string | null;
+  preparation_id: number | null; decision: "bought" | "skipped" | "watching"; reason: string | null; decided_at: string;
+  score: number | null; status: string | null; buy_price_cents: number | null; expected_resale_cents: number | null;
+  expected_profit_cents: number | null; market_median_cents: number | null; resale_from_market: boolean; is_demo: boolean;
+  retro: {
+    market_median_now_cents: number | null; median_change_pct: number | null; units_bought?: number; units_sold?: number;
+    realized_profit_cents?: number | null; realized_per_unit_cents?: number | null; vs_expected_per_unit_cents?: number;
+    hypothetical_profit_per_unit_cents?: number;
+  };
+};
+
+export type DealsData = {
+  summary: { total: number; bought: number; skipped: number; watching: number; realized_profit_cents: number | null;
+    avg_vs_expected_per_unit_cents: number | null; deals_with_results: number };
+  deals: Deal[];
+};

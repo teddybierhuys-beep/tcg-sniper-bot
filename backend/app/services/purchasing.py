@@ -385,6 +385,16 @@ def register_order(db: Session, prep: PurchasePreparation, quantity: int, unit_p
                            unit_price_cents=unit_price_cents, shipping_cents=shipping_cents, total_cents=total,
                            order_reference=order_reference, ordered_at=when, is_demo=prep.is_demo)
     db.add(hist)
+    # Deal history: remember the numbers at the moment you bought (once per purchase).
+    from app.models import DealDecision, DealRecord
+    from app.services.inventory import record_deal
+    if db.scalar(select(DealRecord.id).where(DealRecord.preparation_id == prep.id)) is None:
+        from app.services.bootstrap import get_or_create_settings
+        settings = get_or_create_settings(db)
+        deal = record_deal(db, settings, db.get(Product, prep.product_id), DealDecision.bought,
+                           reason=f"Ordered {quantity}× via the Purchase Manager", shop_id=prep.shop_id,
+                           preparation_id=prep.id, buy_price_cents=unit_price_cents)
+        deal.is_demo = deal.is_demo or prep.is_demo
     return hist
 
 

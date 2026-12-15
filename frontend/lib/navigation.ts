@@ -20,9 +20,9 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Purchase Manager", href: "/purchases", icon: ShoppingCart, built: true, phase: 5 },
   { label: "Multi-Shop Acquisition", href: "/acquisition", icon: Network, built: true, phase: 5 },
   { label: "Wholesale Finder", href: "/wholesale", icon: Building2, built: true, phase: 5 },
-  { label: "Inventory Manager", href: "/inventory", icon: Boxes, built: false, phase: 6 },
-  { label: "Budget Manager", href: "/budget", icon: Wallet, built: false, phase: 6 },
-  { label: "Deal History", href: "/deals", icon: ScrollText, built: false, phase: 6 },
+  { label: "Inventory Manager", href: "/inventory", icon: Boxes, built: true, phase: 6 },
+  { label: "Budget Manager", href: "/budget", icon: Wallet, built: true, phase: 6 },
+  { label: "Deal History", href: "/deals", icon: ScrollText, built: true, phase: 6 },
   { label: "AI Analyst", href: "/analyst", icon: Bot, built: false, phase: 7 },
   { label: "Settings", href: "/settings", icon: Settings, built: true, phase: 1 },
 ];

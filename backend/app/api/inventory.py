@@ -1,0 +1,167 @@
+from datetime import datetime
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.common import conflict, get_or_404
+from app.api.deps import get_current_user
+from app.database.session import get_db
+from app.models import DealDecision, DealRecord, Product, PurchaseHistory, SaleRecord, Shop
+from app.services.bootstrap import get_or_create_settings
+from app.services.inventory import (
+    InventoryError, deal_out, deals_summary, inventory, lot_out, monthly, record_deal, validate_sale_quantity,
+)
+
+router = APIRouter(prefix="/api", tags=["inventory"], dependencies=[Depends(get_current_user)])
+
+PLATFORMS = Literal["cardmarket", "ebay", "vinted", "marktplaats", "local", "other"]
+
+
+class LotIn(BaseModel):
+    """Stock you already owned or bought outside the Purchase Manager."""
+    product_id: int
+    shop_id: int | None = None
+    quantity: int = Field(ge=1, le=10_000)
+    unit_price_cents: int = Field(ge=0, le=10_000_000)
+    shipping_cents: int = Field(default=0, ge=0, le=1_000_000)
+    ordered_at: datetime | None = None
+    order_reference: str | None = Field(default=None, max_length=120)
+    location: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class LotUpdate(BaseModel):
+    location: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class SaleIn(BaseModel):
+    quantity: int = Field(ge=1, le=10_000)
+    sale_price_cents: int = Field(ge=0, le=10_000_000)
+    platform: PLATFORMS
+    fees_cents: int = Field(default=0, ge=0, le=10_000_000)
+    shipping_cost_cents: int = Field(default=0, ge=0, le=1_000_000)
+    other_costs_cents: int = Field(default=0, ge=0, le=1_000_000)
+    sold_at: datetime | None = None
+    reference: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+def _bad(e: InventoryError) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, str(e))
+
+
+# ---------- inventory ----------
+@router.get("/inventory")
+def get_inventory(db: Session = Depends(get_db)):
+    return inventory(db, get_or_create_settings(db))
+
+
+@router.post("/inventory/lots", status_code=201)
+def add_lot(body: LotIn, db: Session = Depends(get_db)):
+    product = get_or_404(db, Product, body.product_id, "Product")
+    shop = get_or_404(db, Shop, body.shop_id, "Shop") if body.shop_id else None
+    data = body.model_dump(exclude_none=True)
+    lot = PurchaseHistory(**data, total_cents=body.unit_price_cents * body.quantity + body.shipping_cents,
+                          is_demo=product.is_demo or bool(shop and shop.is_demo))
+    db.add(lot)
+    db.commit()
+    return lot_out(db, lot, get_or_create_settings(db))
+
+
+@router.patch("/inventory/lots/{lot_id}")
+def update_lot(lot_id: int, body: LotUpdate, db: Session = Depends(get_db)):
+    lot = get_or_404(db, PurchaseHistory, lot_id, "Inventory item")
+    lot.location, lot.notes = body.location, body.notes
+    db.commit()
+    return lot_out(db, lot, get_or_create_settings(db))
+
+
+@router.delete("/inventory/lots/{lot_id}", status_code=204)
+def delete_lot(lot_id: int, db: Session = Depends(get_db)):
+    lot = get_or_404(db, PurchaseHistory, lot_id, "Inventory item")
+    if lot.preparation_id is not None:
+        raise conflict("This item comes from a registered order in the Purchase Manager and is kept as history.")
+    if db.scalar(select(SaleRecord.id).where(SaleRecord.lot_id == lot.id).limit(1)):
+        raise conflict("Delete its sales first.")
+    db.delete(lot)
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/inventory/lots/{lot_id}/sales", status_code=201)
+def add_sale(lot_id: int, body: SaleIn, db: Session = Depends(get_db)):
+    lot = get_or_404(db, PurchaseHistory, lot_id, "Inventory item")
+    try:
+        validate_sale_quantity(db, lot, body.quantity)
+    except InventoryError as e:
+        raise _bad(e) from e
+    db.add(SaleRecord(lot_id=lot.id, is_demo=lot.is_demo, **body.model_dump(exclude_none=True)))
+    db.commit()
+    return lot_out(db, lot, get_or_create_settings(db))
+
+
+@router.delete("/sales/{sale_id}", status_code=204)
+def delete_sale(sale_id: int, db: Session = Depends(get_db)):
+    db.delete(get_or_404(db, SaleRecord, sale_id, "Sale"))
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/budget/monthly")
+def budget_monthly(months: int = 12, db: Session = Depends(get_db)):
+    return monthly(db, max(1, min(months, 60)))
+
+
+# ---------- deal history ----------
+class DealIn(BaseModel):
+    product_id: int
+    decision: DealDecision
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class DealUpdate(BaseModel):
+    decision: DealDecision
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+@router.get("/deals")
+def list_deals(decision: DealDecision | None = None, db: Session = Depends(get_db)):
+    settings = get_or_create_settings(db)
+    stmt = select(DealRecord).order_by(DealRecord.decided_at.desc())
+    if decision:
+        stmt = stmt.where(DealRecord.decision == decision)
+    items = [deal_out(db, d, settings) for d in db.scalars(stmt).all()]
+    return {"summary": deals_summary(items), "deals": items}
+
+
+@router.post("/deals", status_code=201)
+def add_deal(body: DealIn, db: Session = Depends(get_db)):
+    product = get_or_404(db, Product, body.product_id, "Product")
+    if body.decision == DealDecision.bought:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "'Bought' is recorded automatically when you register an order in the Purchase Manager.")
+    settings = get_or_create_settings(db)
+    d = record_deal(db, settings, product, body.decision, body.reason)
+    db.commit()
+    return deal_out(db, d, settings)
+
+
+@router.patch("/deals/{deal_id}")
+def update_deal(deal_id: int, body: DealUpdate, db: Session = Depends(get_db)):
+    d = get_or_404(db, DealRecord, deal_id, "Deal")
+    if (d.decision == DealDecision.bought) != (body.decision == DealDecision.bought):
+        raise conflict("A bought deal is linked to an order and can't change into skipped/watching (or the other way round).")
+    d.decision, d.reason = body.decision, body.reason
+    db.commit()
+    return deal_out(db, d, get_or_create_settings(db))
+
+
+@router.delete("/deals/{deal_id}", status_code=204)
+def delete_deal(deal_id: int, db: Session = Depends(get_db)):
+    db.delete(get_or_404(db, DealRecord, deal_id, "Deal"))
+    db.commit()
+    return Response(status_code=204)

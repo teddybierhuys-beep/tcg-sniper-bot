@@ -91,3 +91,23 @@ export function PriceHistoryChart({ data }: { data: PricePoint[] }) {
     </ResponsiveContainer>
   );
 }
+
+export type MonthRow = { month: string; spent_cents: number; revenue_cents: number; realized_profit_cents: number };
+const monthLabel = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
+
+export function MonthlyChart({ data }: { data: MonthRow[] }) {
+  return (
+    <ResponsiveContainer width="100%" height={240}>
+      <BarChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barGap={2}>
+        <CartesianGrid stroke="var(--grid)" vertical={false} />
+        <XAxis dataKey="month" tickFormatter={monthLabel} {...axis} />
+        <YAxis {...axis} tickFormatter={(v) => `€${Math.round(v / 100)}`} />
+        <Tooltip {...tooltipStyle} labelFormatter={(l) => monthLabel(String(l))} cursor={{ fill: "var(--grid)", opacity: 0.4 }}
+          formatter={(v, n) => [formatMoney(Number(v)), n]} />
+        <Legend wrapperStyle={{ fontSize: 12 }} formatter={(v) => <span style={{ color: "var(--axis-text)" }}>{v}</span>} />
+        <Bar dataKey="spent_cents" name="Spent on purchases" fill="var(--series-1)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+        <Bar dataKey="revenue_cents" name="Sales revenue" fill="var(--series-2)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}

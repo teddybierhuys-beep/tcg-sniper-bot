@@ -3,14 +3,31 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Alert, Badge, Checkbox, DemoBadge, EmptyState, PageHeader, Select, Table } from "@/components/ui";
-import { formatMoney, timeAgo } from "@/lib/api";
+import { Alert, Badge, Button, Checkbox, DemoBadge, EmptyState, PageHeader, Select, Table } from "@/components/ui";
+import { api, formatMoney, timeAgo } from "@/lib/api";
 import type { Opportunity } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
 const STATUS_TONE: Record<Opportunity["status"], "green" | "blue" | "gray" | "amber" | "red"> = {
   excellent: "green", interesting: "blue", neutral: "gray", risky: "amber", not_profitable: "red", insufficient_data: "gray",
 };
+
+function DecisionButtons({ productId }: { productId: number }) {
+  const [saved, setSaved] = useState<string | null>(null);
+  const record = async (decision: "skipped" | "watching") => {
+    try {
+      await api("/api/deals", { method: "POST", body: JSON.stringify({ product_id: productId, decision }) });
+      setSaved(decision === "skipped" ? "Saved as skipped in Deal History." : "Saved as watching in Deal History.");
+    } catch (e) { setSaved(e instanceof Error ? e.message : "Failed"); }
+  };
+  if (saved) return <span className="text-xs text-zinc-500">{saved} <Link className="underline" href="/deals">Open</Link></span>;
+  return (
+    <>
+      <Button variant="secondary" onClick={() => void record("skipped")}>Skip</Button>
+      <Button variant="secondary" onClick={() => void record("watching")}>Watch</Button>
+    </>
+  );
+}
 
 function Breakdown({ o }: { o: Opportunity }) {
   return (
@@ -47,12 +64,15 @@ function Breakdown({ o }: { o: Opportunity }) {
           </>
         )}
         {o.notes.map((n) => <Alert key={n} kind="info">{n}</Alert>)}
-        {o.purchase?.actual && o.purchase.shop_id && (
-          <Link href={`/purchases?product=${o.product_id}&shop=${o.purchase.shop_id}`}
-            className="inline-block rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500">
-            Prepare purchase at {o.purchase.shop}
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {o.purchase?.actual && o.purchase.shop_id && (
+            <Link href={`/purchases?product=${o.product_id}&shop=${o.purchase.shop_id}`}
+              className="inline-block rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-500">
+              Prepare purchase at {o.purchase.shop}
+            </Link>
+          )}
+          <DecisionButtons productId={o.product_id} />
+        </div>
         <p className="text-[11px] text-zinc-500">Market data: {o.market.completed_sales ? `${o.market.completed_sales.count} verified sales` : "no verified sales"}, latest {timeAgo(o.market.last_observation_at)}. Fees and thresholds come from <Link className="underline" href="/settings">Settings</Link>.</p>
       </div>
     </div>

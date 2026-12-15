@@ -12,7 +12,7 @@ def test_empty_database_shows_zeros_not_fake_data(auth_client):
     assert data["recent_price_changes"] == [] and data["recent_scans"] == []
     assert data["charts"]["stock_availability"] == []
     # Modules not built yet are reported as pending, not as zero.
-    assert "inventory_value" in data["pending_modules"]
+    assert data["pending_modules"] == {}
     assert data["counts"]["purchases_active"] == 0 and data["counts"]["budget_total_cents"] is None
 
 

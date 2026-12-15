@@ -82,6 +82,17 @@ or pays on its own: every order is confirmed by you.
 - **Wholesale Finder** – your own list of distributors/wholesalers: requirements, minimum
   order, contact status (lead → contacted → account requested → approved/rejected), quotes.
   Nothing is looked up or invented automatically; "verified" requires a source link.
+- **Inventory Manager** – every registered order becomes stock automatically; stock you
+  already owned can be added by hand. Record sales (platform, price, fees, shipping) per
+  item; you can't sell more than you have. Shows cost of stock, estimated value (verified
+  completed-sales median, otherwise your expected resale price marked *estimate*, otherwise
+  unknown), unrealized profit after selling costs, and realized profit per sale.
+- **Budget Manager** – total budget and per-purchase limit, budgets per set / product / shop
+  with usage bars, reserved / spent / remaining, and spending vs sales revenue per month.
+- **Deal History** – each registered order is saved as a *Bought* deal with the score, price,
+  expected profit and market median at that moment. *Skip* / *Watch* from the Opportunity
+  Scanner records the other decisions. Hindsight: realized vs expected profit for bought
+  deals, and a clearly labelled hypothetical for skipped ones.
 - **History is protected** – products and shops with stock/price history cannot be deleted
   (switch monitoring off instead), so no data is lost.
 - **Database** – SQLite in development, PostgreSQL-ready, managed with Alembic migrations.
@@ -172,6 +183,6 @@ a manual-link workflow. See `docs/data-sources.md`.
 | 3 | Scanner, stock snapshots, scheduling, retailer adapters | ✅ |
 | 4 | Market intelligence, price history, profit calculator, opportunity score | ✅ |
 | 5 | Purchase Manager, multi-shop acquisition, bulk purchasing, wholesale finder | ✅ |
-| 6 | Inventory, budget, deal history | next |
-| 7 | Telegram, restock intelligence, saturation detector, AI Analyst | |
+| 6 | Inventory, budget, deal history | ✅ |
+| 7 | Telegram, restock intelligence, saturation detector, AI Analyst | next |
 | 8 | Hardening, deployment | |

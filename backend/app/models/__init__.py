@@ -12,3 +12,4 @@ from app.models.purchasing import (  # noqa: F401
     ACTIVE_STATUSES, RESERVING_STATUSES, AcquisitionPlan, AcquisitionPlanLine, BudgetAllocation, BudgetScope, PlanStatus,
     PurchaseHistory, PurchasePreparation, PurchaseStatus, SupplierLead, SupplierQuote, SupplierStatus,
 )
+from app.models.inventory import DealDecision, DealRecord, SaleRecord  # noqa: F401

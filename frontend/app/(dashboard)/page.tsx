@@ -14,9 +14,9 @@ type Overview = {
   demo_data_present: boolean;
   last_scan_at: string | null;
   counts: Record<
-    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total" | "unread_alerts" | "opportunities" | "potential_profit_cents" | "purchases_active" | "purchases_ready",
+    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total" | "unread_alerts" | "opportunities" | "potential_profit_cents" | "purchases_active" | "purchases_ready" | "units_on_hand" | "inventory_cost_cents",
     number
-  > & { opportunities_include_demo: boolean; budget_remaining_cents: number | null; budget_total_cents: number | null };
+  > & { opportunities_include_demo: boolean; budget_remaining_cents: number | null; budget_total_cents: number | null; inventory_value_cents: number | null };
   pending_modules: Record<string, string>;
   upcoming_releases: { id: number; name: string; code: string; language: string; release_date: string; days_until: number; is_demo: boolean }[];
   recent_price_changes: { product: string; shop: string | null; kind: string; old_price_cents: number; new_price_cents: number; currency: string; observed_at: string; source: string; is_demo: boolean }[];
@@ -49,7 +49,7 @@ export default function OverviewPage() {
   if (error) return <Alert>{error}</Alert>;
   if (!data) return <p className="text-sm text-zinc-500">Loading overview…</p>;
 
-  const { counts, pending_modules: pending, charts } = data;
+  const { counts, charts } = data;
   const isEmpty = counts.products_total === 0 && counts.shops_total === 0 && counts.sets_total === 0;
 
   return (
@@ -88,7 +88,8 @@ export default function OverviewPage() {
         <StatTile label="New stock alerts" value={counts.unread_alerts} icon={Bell} hint="Unread restock / new listing / price drop alerts" />
         <StatTile label="Opportunities" value={<span className="flex items-center gap-1.5">{counts.opportunities}{counts.opportunities_include_demo && <DemoBadge />}</span>} icon={Radar} hint="Rated Interesting or Excellent" />
         <StatTile label="Potential profit" value={formatMoney(counts.potential_profit_cents)} icon={TrendingUp} hint="Theoretical: normal scenario × desired quantity" />
-        <StatTile label="Inventory value" value={null} icon={Boxes} pending={pending.inventory_value} />
+        <StatTile label="Inventory value" value={counts.inventory_value_cents == null ? formatMoney(counts.inventory_cost_cents) : formatMoney(counts.inventory_value_cents)} icon={Boxes}
+          hint={counts.inventory_value_cents == null ? `${counts.units_on_hand} units on hand, at cost (no market value known)` : `${counts.units_on_hand} units on hand · cost ${formatMoney(counts.inventory_cost_cents)}`} />
         <StatTile label="Available budget" value={counts.budget_total_cents == null ? "Not set" : formatMoney(counts.budget_remaining_cents)} icon={Wallet}
           hint={counts.budget_total_cents == null ? "Set a total budget on the Purchases page" : `Of ${formatMoney(counts.budget_total_cents)} total, after reserved and spent`} />
         <StatTile label="Open purchases" value={counts.purchases_active} icon={ShoppingCart} hint={`${counts.purchases_ready} ready for your review or confirmed`} />

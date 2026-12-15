@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     ConnectionStatus, MarketListingStats, MarketPriceKind, MarketSale, MonitoringMethod, Notification, PokemonSet, PriceHistory, PriceKind, Product, ProductCategory,
-    PurchaseHistory, PurchasePreparation, ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
+    DealRecord, PurchaseHistory, PurchasePreparation, SaleRecord, ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
 )
 from app.services.bootstrap import ensure_builtin_data
 
-DEMO_MODELS = (PurchaseHistory, PurchasePreparation, MarketListingStats, MarketSale, Notification, ScannerLog, PriceHistory, StockSnapshot, Product, PokemonSet, Shop)
+DEMO_MODELS = (DealRecord, SaleRecord, PurchaseHistory, PurchasePreparation, MarketListingStats, MarketSale, Notification, ScannerLog, PriceHistory, StockSnapshot, Product, PokemonSet, Shop)
 
 
 def remove_demo_data(db: Session) -> int:

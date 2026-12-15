@@ -12,9 +12,7 @@ from app.models import (
 )
 
 # Modules that feed Overview tiles but are built in later phases.
-PENDING_MODULES = {
-    "inventory_value": "Inventory Manager (Phase 6)",
-}
+PENDING_MODULES: dict[str, str] = {}
 
 
 def _iso(dt: datetime | None) -> str | None:
@@ -138,6 +136,11 @@ def build_overview(db: Session, days: int = 30) -> dict:
     budget = budget_status(db, get_or_create_settings(db))
     counts["budget_remaining_cents"] = budget["remaining_cents"]
     counts["budget_total_cents"] = budget["total_cents"]
+    from app.services.inventory import inventory
+    inv = inventory(db, get_or_create_settings(db))["summary"]
+    counts["units_on_hand"] = inv["units_on_hand"]
+    counts["inventory_cost_cents"] = inv["cost_on_hand_cents"]
+    counts["inventory_value_cents"] = inv["market_value_cents"]
 
     return {
         "generated_at": now.isoformat(),
