@@ -36,12 +36,35 @@ def _scan_job() -> None:
         scan_lock.release()
 
 
+def _telegram_job() -> None:
+    from app.services.bootstrap import get_or_create_settings
+    from app.services.telegram import deliver_pending
+    try:
+        with SessionLocal() as db:
+            deliver_pending(db, get_or_create_settings(db))
+    except Exception:
+        log.exception("Telegram job failed")
+
+
+def _opportunity_job() -> None:
+    from app.services.alerts import check_opportunities
+    try:
+        with SessionLocal() as db:
+            check_opportunities(db)
+    except Exception:
+        log.exception("Opportunity alert job failed")
+
+
 def start_scheduler() -> None:
     if scheduler.running:
         return
     scheduler.add_job(_release_activation_job, "interval", minutes=1, id="release_activation",
                       replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(_scan_job, "interval", minutes=1, id="stock_scan",
+                      replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(_opportunity_job, "interval", minutes=15, id="opportunity_alerts",
+                      replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(_telegram_job, "interval", minutes=1, id="telegram",
                       replace_existing=True, max_instances=1, coalesce=True)
     scheduler.start()
     log.info("Scheduler started")

@@ -42,7 +42,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           );
         })}
       </ul>
-      <div>
+      {coming.length > 0 && <div>
         <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Coming next</div>
         <ul className="space-y-0.5">
           {coming.map(({ href, label, icon: Icon, phase }) => (
@@ -53,7 +53,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             </li>
           ))}
         </ul>
-      </div>
+      </div>}
     </nav>
   );
 }

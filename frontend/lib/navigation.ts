@@ -23,6 +23,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Inventory Manager", href: "/inventory", icon: Boxes, built: true, phase: 6 },
   { label: "Budget Manager", href: "/budget", icon: Wallet, built: true, phase: 6 },
   { label: "Deal History", href: "/deals", icon: ScrollText, built: true, phase: 6 },
-  { label: "AI Analyst", href: "/analyst", icon: Bot, built: false, phase: 7 },
+  { label: "AI Analyst", href: "/analyst", icon: Bot, built: true, phase: 7 },
   { label: "Settings", href: "/settings", icon: Settings, built: true, phase: 1 },
 ];

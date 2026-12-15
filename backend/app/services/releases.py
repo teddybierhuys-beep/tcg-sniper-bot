@@ -39,6 +39,9 @@ def activate(db: Session, schedule: ReleaseSchedule, now: datetime | None = None
     schedule.status = ScheduleStatus.active
     schedule.activated_at = now or datetime.now(timezone.utc)
     count = _set_monitoring(db, schedule.set_id, True)
+    from app.services.alerts import release_started
+    pset = db.get(PokemonSet, schedule.set_id)
+    release_started(db, schedule.set_id, pset.name if pset else "set", count, schedule.id, bool(pset and pset.is_demo))
     db.commit()
     log.info("Release schedule %s activated: monitoring %d products", schedule.id, count)
     return count

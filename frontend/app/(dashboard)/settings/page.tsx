@@ -1,5 +1,7 @@
 "use client";
 
+import { TelegramCard } from "@/components/intel/TelegramCard";
+
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Input } from "@/components/ui";
 import { setTheme, useTheme } from "@/components/ThemeToggle";
@@ -83,6 +85,8 @@ export default function SettingsPage() {
           <Button type="submit" disabled={busy}>Change password</Button>
         </form>
       </Card>
+
+      <TelegramCard />
 
       <Card title="Demo data" subtitle="Fictional example data so you can explore the dashboard. Always labelled DEMO; never mixed into real calculations.">
         <div className="flex flex-wrap gap-2">

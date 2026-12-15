@@ -93,6 +93,23 @@ or pays on its own: every order is confirmed by you.
   expected profit and market median at that moment. *Skip* / *Watch* from the Opportunity
   Scanner records the other decisions. Hindsight: realized vs expected profit for bought
   deals, and a clearly labelled hypothetical for skipped ones.
+- **Telegram alerts** (Settings) – your own bot sends restocks, new listings, price drops,
+  new opportunities and release starts. Pick categories; each event is sent once; demo data
+  is never sent; only alerts from the last 6 hours are sent; stops on Telegram rate limits.
+  The bot token lives in `backend/.env` (`TELEGRAM_BOT_TOKEN`), never in the database, and is
+  masked in logs. **Tested against a simulated Telegram API, not the real one** (the build
+  environment cannot reach Telegram): use *Send test message* after setup.
+- **Restock Intelligence** (Live Stock page) – from the recorded stock history per product
+  and shop: number of restocks, usual weekday/hour (Amsterdam time), days between restocks,
+  how long stock lasts, and a rough next-restock estimate only after 3+ restocks, with a
+  confidence label.
+- **Market Saturation Detector** (Market Intelligence page) – listings trend, recorded sales
+  speed, weeks of supply, asking-vs-sold gap and your own units → Low / Medium / High, with
+  the reasons. Unknown when there is no data.
+- **AI Analyst** (optional) – ask questions about your data. Only a summary built from the
+  database is sent (shown on the page), and the model must cite where each number comes
+  from and say when data is missing. Needs `ANTHROPIC_API_KEY` in `backend/.env`; without it
+  the page shows the summary and the rest of the app is unaffected.
 - **History is protected** – products and shops with stock/price history cannot be deleted
   (switch monitoring off instead), so no data is lost.
 - **Database** – SQLite in development, PostgreSQL-ready, managed with Alembic migrations.
@@ -184,5 +201,5 @@ a manual-link workflow. See `docs/data-sources.md`.
 | 4 | Market intelligence, price history, profit calculator, opportunity score | ✅ |
 | 5 | Purchase Manager, multi-shop acquisition, bulk purchasing, wholesale finder | ✅ |
 | 6 | Inventory, budget, deal history | ✅ |
-| 7 | Telegram, restock intelligence, saturation detector, AI Analyst | next |
-| 8 | Hardening, deployment | |
+| 7 | Telegram, restock intelligence, saturation detector, AI Analyst | ✅ |
+| 8 | Hardening, deployment | next |

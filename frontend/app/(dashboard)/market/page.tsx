@@ -1,5 +1,7 @@
 "use client";
 
+import { SaturationPanel } from "@/components/intel/SaturationPanel";
+
 import { useState } from "react";
 import { ExternalLink, RefreshCw, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
@@ -158,6 +160,7 @@ export default function MarketPage() {
           </tbody>
         </Table>
       )}
+      <SaturationPanel />
       {open && (
         <Modal title={`Market: ${open.product}`} wide onClose={() => setOpen(null)}>
           <DetailView productId={open.product_id} sources={sources} onChanged={() => void reload()} />

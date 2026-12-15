@@ -1,5 +1,7 @@
 "use client";
 
+import { RestockPanel } from "@/components/intel/RestockPanel";
+
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Bell, ExternalLink, Pause, Play, RefreshCw, Settings2, Zap } from "lucide-react";
@@ -200,7 +202,7 @@ export default function LiveStockPage() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Alerts" subtitle="Restocks, new listings and price drops. Each event is stored once; Telegram delivery comes in Phase 7."
+        <Card title="Alerts" subtitle="Restocks, new listings and price drops. Each event is stored once and, if switched on in Settings, sent to Telegram once."
           action={notes && notes.some((n) => !n.read_at) ? <Button variant="secondary" className="!px-2 !py-1 text-xs" onClick={async () => { await api("/api/notifications/read-all", { method: "POST" }); void reloadNotes(); }}>Mark all read</Button> : undefined}>
           {notes && notes.length === 0 && <EmptyState>No alerts yet.</EmptyState>}
           <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -230,6 +232,8 @@ export default function LiveStockPage() {
           </ul>
         </Card>
       </div>
+
+      <RestockPanel />
 
       {configuring && status && (
         <Modal title={`Scanner settings: ${configuring.name}`} onClose={() => setConfiguring(null)}>

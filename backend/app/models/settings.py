@@ -1,4 +1,6 @@
-from sqlalchemy import Integer, Numeric, String, text
+from datetime import datetime
+
+from sqlalchemy import JSON, Boolean, DateTime, Integer, Numeric, String, Text, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, TimestampMixin
@@ -30,3 +32,9 @@ class UserSettings(TimestampMixin, Base):
     # Budget (None = not configured: purchases are then flagged, not silently allowed)
     total_budget_cents: Mapped[int | None] = mapped_column(Integer)
     max_purchase_cents: Mapped[int | None] = mapped_column(Integer)
+    # Telegram (the bot token is a secret and lives in the environment, never in the database)
+    telegram_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(64))
+    telegram_categories: Mapped[list | None] = mapped_column(JSON)   # None = all categories
+    telegram_last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    telegram_last_error: Mapped[str | None] = mapped_column(Text)

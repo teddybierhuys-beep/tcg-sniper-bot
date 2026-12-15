@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     ebay_client_id: str = ""
     ebay_client_secret: str = ""
     ebay_marketplace: str = "EBAY_DE"
+    # Telegram bot (optional). Create a bot with @BotFather and put its token here.
+    telegram_bot_token: str = ""
+    telegram_api_base: str = "https://api.telegram.org"
+    # AI Analyst (optional)
+    anthropic_api_key: str = ""
+    analyst_model: str = "claude-opus-5-5"
 
 
 @lru_cache
