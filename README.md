@@ -6,7 +6,8 @@ real net profit and alerts you to worthwhile purchasing opportunities. It never 
 or pays on its own: every order is confirmed by you.
 
 > **Status: all phases (0–8) built.** All 18 pages work. The app has been hardened and is
-> ready to deploy, but it has **not** been deployed. Telegram, the AI Analyst and retailer
+> ready to deploy, but it has **not** been deployed. A free test setup on Render is described
+> in [`docs/deployment.md`](docs/deployment.md). Telegram, the AI Analyst and retailer
 > scanning have not been tested against the live services yet. See [Roadmap](#roadmap).
 
 ## What works today
@@ -159,7 +160,7 @@ npm run dev
 | Notifications | Telegram, alerts | `backend/app/services/telegram.py`, `alerts.py` |
 | Frontend | Next.js, React, TypeScript, Tailwind, Recharts | `frontend` |
 | Research notes | which data sources are allowed | `docs/data-sources.md` |
-| Deployment | Docker, docker-compose, Render Blueprint | `docs/deployment.md` |
+| Deployment | Docker, docker-compose, Render Blueprints (free test + paid) | `docs/deployment.md` |
 | Security | what is protected and how | `docs/security.md` |
 
 The browser only talks to the Next.js server; requests to `/api/...` are forwarded to the

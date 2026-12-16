@@ -1,25 +1,23 @@
-# Render Blueprint for Pokémon Sniper. PREPARED, NOT DEPLOYED.
-# See docs/deployment.md before using it. It creates paid resources.
+# Render Blueprint: FREE test setup for Pokémon Sniper.
+# Everything runs on Render's free plans (no costs). Limits of the free plans:
+# - the app goes to sleep after 15 minutes without visitors (first visit then takes ~1 minute),
+#   and background scans/alerts only run while it is awake;
+# - the free database is deleted by Render 30 days after it is created (plus a 14-day grace period).
+# For a permanent paid setup see deploy/render-paid.yaml and docs/deployment.md.
 projects:
   - name: pokemon-sniper
     environments:
-      - name: production
+      - name: test
         services:
           - type: web
-            name: sniper-api
-            runtime: python
+            name: pokemon-sniper
+            runtime: docker
+            plan: free
             region: frankfurt
-            plan: 0.5c-512mb
-            rootDir: backend
-            buildCommand: pip install -r requirements.txt
-            preDeployCommand: alembic upgrade head
-            # One worker and one instance: the scheduler runs inside this process.
-            startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips='*'
+            dockerfilePath: ./deploy/render-free/Dockerfile
+            dockerContext: .
             healthCheckPath: /api/health
-            numInstances: 1
             envVars:
-              - key: PYTHON_VERSION
-                value: 3.13.1
               - key: ENVIRONMENT
                 value: production
               - key: COOKIE_SECURE
@@ -28,44 +26,16 @@ projects:
                 generateValue: true
               - key: DATABASE_URL
                 fromDatabase:
-                  name: sniper-db
+                  name: pokemon-sniper-db
                   property: connectionString
-              # The https:// address of sniper-web, e.g. https://sniper-web.onrender.com
-              - key: FRONTEND_ORIGIN
-                sync: false
+              # Optional extras. Leave empty when Render asks; you can add them later.
               - key: TELEGRAM_BOT_TOKEN
                 sync: false
               - key: ANTHROPIC_API_KEY
                 sync: false
-              - key: EBAY_CLIENT_ID
-                sync: false
-              - key: EBAY_CLIENT_SECRET
-                sync: false
-
-          - type: web
-            name: sniper-web
-            runtime: node
-            region: frankfurt
-            plan: 0.5c-512mb
-            rootDir: frontend
-            buildCommand: npm ci && npm run build
-            startCommand: npx next start -p $PORT
-            healthCheckPath: /login
-            envVars:
-              - key: NODE_VERSION
-                value: "22"
-              - key: NEXT_TELEMETRY_DISABLED
-                value: "1"
-              # Private address of the API; /api/* is forwarded there.
-              - key: BACKEND_HOSTPORT
-                fromService:
-                  type: web
-                  name: sniper-api
-                  property: hostport
-
         databases:
-          - name: sniper-db
-            plan: 0.1c-256mb
+          - name: pokemon-sniper-db
+            plan: free
             region: frankfurt
             postgresMajorVersion: "16"
             databaseName: pokemon_sniper

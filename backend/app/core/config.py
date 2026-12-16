@@ -1,7 +1,7 @@
 """Application settings, read from environment variables or backend/.env."""
 from functools import lru_cache
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,6 +37,16 @@ class Settings(BaseSettings):
     # AI Analyst (optional)
     anthropic_api_key: str = ""
     analyst_model: str = "claude-opus-5-5"
+
+    # Render sets this automatically to the service's public https:// address.
+    render_external_url: str = ""
+
+    @model_validator(mode="after")
+    def _default_origin_on_render(self):
+        """Single-service hosting: the app's own public address is the frontend origin."""
+        if "frontend_origin" not in self.model_fields_set and self.render_external_url:
+            self.frontend_origin = self.render_external_url.rstrip("/")
+        return self
 
     @field_validator("database_url")
     @classmethod
