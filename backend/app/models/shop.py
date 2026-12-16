@@ -48,6 +48,9 @@ class Shop(TimestampMixin, Base):
     next_scan_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     default_shipping_cents: Mapped[int | None] = mapped_column(Integer)          # per order
     free_shipping_from_cents: Mapped[int | None] = mapped_column(Integer)
+    # Optional public sitemap (listed in the shop's robots.txt) used to discover new product pages.
+    sitemap_url: Mapped[str | None] = mapped_column(String(500))
+    sitemap_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 

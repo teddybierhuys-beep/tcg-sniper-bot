@@ -3,7 +3,9 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
-export type AuthStatus = { setup_required: boolean; authenticated: boolean; username: string | null };
+export type AuthStatus = {
+  setup_required: boolean; authenticated: boolean; username: string | null; is_owner?: boolean; simple_mode?: boolean;
+};
 
 type AuthContextValue = {
   status: AuthStatus | null; // null while loading

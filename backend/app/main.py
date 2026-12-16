@@ -9,7 +9,8 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from app.api import (
-    acquisition, auth, demo, health, intel, inventory, market, overview, products, purchases, releases, scanner, settings, sets, shops,
+    acquisition, auth, demo, health, intel, inventory, market, overview, products, purchases, releases, scanner, settings,
+    sets, shops, simple, team,
 )
 from app.core.config import get_settings, production_problems
 from app.core.middleware import SecurityMiddleware
@@ -62,7 +63,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=500, content={"detail": "Internal error. Check the server log."})
 
     for module in (health, auth, settings, overview, demo, sets, products, shops, releases, scanner, market,
-                   purchases, acquisition, inventory, intel):
+                   purchases, acquisition, inventory, intel, team, simple):
         app.include_router(module.router)
     return app
 

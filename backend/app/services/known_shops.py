@@ -6,10 +6,18 @@ from sqlalchemy.orm import Session
 
 from app.models import ConnectionStatus, MonitoringMethod, Shop
 
+INTERTOYS_SITEMAP = "https://www.intertoys.nl/sitemap_11601.xml"
+INTERTOYS_NOTES = (
+    "robots.txt checked 2026-12-16: product pages (www.intertoys.nl/<product-name>) may be read by automated "
+    "readers; /p/, /c/, search, cart, checkout and account pages may not, and the app never opens those. "
+    "Sitemap: " + INTERTOYS_SITEMAP + ". Terms of use: check them yourself before switching on automatic checks. "
+    "Buying is always done by hand; respect Intertoys' limit per customer.")
+
 KNOWN_SHOPS = [
     dict(name="Intertoys", website="https://www.intertoys.nl", country="NL",
          monitoring_method=MonitoringMethod.manual, connection_status=ConnectionStatus.unverified,
-         terms_notes="Terms and robots.txt not yet checked. Use manual product links until verified."),
+         sitemap_url=INTERTOYS_SITEMAP,
+         terms_notes=INTERTOYS_NOTES),
     dict(name="Pokémon Center", website="https://www.pokemoncenter.com", country="EU",
          monitoring_method=MonitoringMethod.manual, connection_status=ConnectionStatus.unsupported,
          terms_notes="Uses strong anti-bot protection and has cancelled orders linked to bots/resellers. "

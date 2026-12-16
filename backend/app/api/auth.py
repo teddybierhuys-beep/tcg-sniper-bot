@@ -36,7 +36,8 @@ def auth_status(request: Request, db: Session = Depends(get_db)) -> AuthStatus:
     setup_required = db.scalar(select(func.count(User.id))) == 0
     try:
         user = get_current_user(request, db)
-        return AuthStatus(setup_required=setup_required, authenticated=True, username=user.username)
+        return AuthStatus(setup_required=setup_required, authenticated=True, username=user.username,
+                          is_owner=user.is_owner, simple_mode=user.simple_mode)
     except HTTPException:
         return AuthStatus(setup_required=setup_required, authenticated=False)
 
@@ -44,10 +45,11 @@ def auth_status(request: Request, db: Session = Depends(get_db)) -> AuthStatus:
 @router.post("/setup", status_code=201)
 @limiter.limit("5/minute")
 def setup(request: Request, body: Credentials, response: Response, db: Session = Depends(get_db)) -> dict:
-    """Create the single account. Only possible while no account exists."""
+    """Create the first (owner) account. Only possible while no account exists.
+    More accounts are added by the owner on the Team page."""
     if db.scalar(select(func.count(User.id))) > 0:
         raise HTTPException(status.HTTP_409_CONFLICT, "An account already exists")
-    user = User(username=body.username, password_hash=hash_password(body.password))
+    user = User(username=body.username, password_hash=hash_password(body.password), is_owner=True)
     db.add(user)
     db.commit()
     log.info("Account created for %s", user.username)

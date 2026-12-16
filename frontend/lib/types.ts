@@ -105,6 +105,7 @@ export type AppSettings = {
   marketplace_fee_pct: number; payment_fee_pct: number; payment_fee_fixed_cents: number; outbound_shipping_cents: number;
   packaging_cents: number; other_costs_cents: number; tax_pct: number;
   min_profit_cents: number; min_margin_pct: number; min_roi_pct: number;
+  whatnot_commission_pct: number; whatnot_processing_pct: number; whatnot_processing_fixed_cents: number;
 };
 
 export type PurchaseCheck = { key: string; label: string; ok: boolean; blocking: boolean; detail: string };

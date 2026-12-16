@@ -1,7 +1,7 @@
 """Import every model so Alembic and the app see the full schema."""
 from app.models.catalog import PokemonSet, Product, ProductCategory, ProductIdentifier, SetStatus  # noqa: F401
 from app.models.monitoring import (  # noqa: F401
-    Notification, PriceHistory, PriceKind, ScannerLog, ScanResult, StockSnapshot, StockStatus,
+    DiscoveredPage, Notification, PriceHistory, PriceKind, ScannerLog, ScanResult, StockSnapshot, StockStatus,
 )
 from app.models.settings import UserSettings  # noqa: F401
 from app.models.shop import ConnectionStatus, MonitoringMethod, Shop, ShopRestriction  # noqa: F401

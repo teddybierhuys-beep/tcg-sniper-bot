@@ -6,19 +6,20 @@ import { useEffect, useState } from "react";
 import { Crosshair, LogOut, Menu, X } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { NAV_ITEMS } from "@/lib/navigation";
+import { NAV_ITEMS, SIMPLE_NAV } from "@/lib/navigation";
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function Sidebar({ onNavigate, simple }: { onNavigate?: () => void; simple: boolean }) {
   const pathname = usePathname();
-  const built = NAV_ITEMS.filter((i) => i.built);
-  const coming = NAV_ITEMS.filter((i) => !i.built);
+  const items = simple ? SIMPLE_NAV : NAV_ITEMS;
+  const built = items.filter((i) => i.built);
+  const coming = items.filter((i) => !i.built);
   return (
     <nav className="flex h-full flex-col gap-6 overflow-y-auto p-4" aria-label="Main">
       <div className="flex items-center gap-2 px-2">
         <Crosshair className="text-blue-600 dark:text-blue-400" size={22} aria-hidden />
         <div>
           <div className="text-sm font-bold leading-tight">Pokémon Sniper</div>
-          <div className="text-[11px] text-zinc-500">TCG trading intelligence</div>
+          <div className="text-[11px] text-zinc-500">{simple ? "Simpele modus" : "TCG trading intelligence"}</div>
         </div>
       </div>
       <ul className="space-y-1">
@@ -61,11 +62,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { status, error, logout } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const simple = Boolean(status?.simple_mode);
 
   useEffect(() => {
     if (status && !status.authenticated) router.replace("/login");
-  }, [status, router]);
+    else if (status?.simple_mode && pathname === "/") router.replace("/simple");
+  }, [status, router, pathname]);
 
   if (error) {
     return (
@@ -84,7 +88,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen">
       <aside className="hidden w-64 shrink-0 border-r border-zinc-200 bg-white lg:block dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="sticky top-0 h-screen"><Sidebar /></div>
+        <div className="sticky top-0 h-screen"><Sidebar simple={simple} /></div>
       </aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
@@ -93,7 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button className="absolute right-3 top-3 p-1" onClick={() => setMobileOpen(false)} aria-label="Close menu">
               <X size={18} />
             </button>
-            <Sidebar onNavigate={() => setMobileOpen(false)} />
+            <Sidebar simple={simple} onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       )}

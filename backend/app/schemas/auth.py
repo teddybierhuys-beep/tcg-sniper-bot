@@ -20,3 +20,5 @@ class AuthStatus(BaseModel):
     setup_required: bool
     authenticated: bool
     username: str | None = None
+    is_owner: bool = False
+    simple_mode: bool = False

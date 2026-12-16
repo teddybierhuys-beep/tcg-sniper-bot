@@ -7,7 +7,7 @@ def test_health(client):
 
 def test_setup_required_on_empty_database(client):
     assert client.get("/api/auth/status").json() == {
-        "setup_required": True, "authenticated": False, "username": None}
+        "setup_required": True, "authenticated": False, "username": None, "is_owner": False, "simple_mode": False}
 
 
 def test_setup_creates_account_once(client):

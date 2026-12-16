@@ -32,6 +32,13 @@ class UserSettings(TimestampMixin, Base):
     # Budget (None = not configured: purchases are then flagged, not silently allowed)
     total_budget_cents: Mapped[int | None] = mapped_column(Integer)
     max_purchase_cents: Mapped[int | None] = mapped_column(Integer)
+    # Whatnot fees (editable: check your own Whatnot payout statement). Commission on the item
+    # price; payment processing on the order total plus a fixed amount per order.
+    whatnot_commission_pct: Mapped[float] = mapped_column(Numeric(5, 2), default=8, server_default=text("8"), nullable=False)
+    whatnot_processing_pct: Mapped[float] = mapped_column(Numeric(5, 2), default=2.9, server_default=text("2.9"), nullable=False)
+    whatnot_processing_fixed_cents: Mapped[int] = mapped_column(Integer, default=30, server_default=text("30"), nullable=False)
+    # "Release mode" switched on by hand: faster checks at every shop until this moment.
+    release_boost_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Telegram (the bot token is a secret and lives in the environment, never in the database)
     telegram_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     telegram_chat_id: Mapped[str | None] = mapped_column(String(64))

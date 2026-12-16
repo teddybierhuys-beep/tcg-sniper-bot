@@ -17,7 +17,7 @@ from app.services.inventory import (
 
 router = APIRouter(prefix="/api", tags=["inventory"], dependencies=[Depends(get_current_user)])
 
-PLATFORMS = Literal["cardmarket", "ebay", "vinted", "marktplaats", "local", "other"]
+PLATFORMS = Literal["whatnot", "cardmarket", "ebay", "vinted", "marktplaats", "local", "other"]
 
 
 class LotIn(BaseModel):
