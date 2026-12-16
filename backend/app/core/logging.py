@@ -5,11 +5,13 @@ import re
 _SENSITIVE = re.compile(r"(password|token|secret|cookie|authorization|api[_-]?key)=([^&\s]+)", re.IGNORECASE)
 _TELEGRAM_TOKEN = re.compile(r"/bot\d+:[A-Za-z0-9_-]+")
 _API_KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]+")
+_WHATNOT_TOKEN = re.compile(r"wn_(pat|access)_tk_[A-Za-z0-9_-]+")
 
 
 def redact(text: str) -> str:
     text = _SENSITIVE.sub(r"\1=***", text)
     text = _TELEGRAM_TOKEN.sub("/bot***", text)
+    text = _WHATNOT_TOKEN.sub(r"wn_\1_tk_***", text)
     return _API_KEY.sub("sk-ant-***", text)
 
 

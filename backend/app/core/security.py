@@ -1,12 +1,14 @@
-"""Password hashing and session tokens.
+"""Password hashing, session tokens and encryption of stored API tokens.
 
 Passwords are stored as bcrypt hashes. Session tokens are random values; only their
 SHA-256 hash is stored in the database, so a leaked database cannot be used to log in.
 """
+import base64
 import hashlib
 import secrets
 
 import bcrypt
+from cryptography.fernet import Fernet, InvalidToken
 
 
 def hash_password(password: str) -> str:
@@ -26,3 +28,22 @@ def new_session_token() -> str:
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _fernet() -> Fernet:
+    from app.core.config import get_settings
+    key = hashlib.sha256(("stored-secrets:" + get_settings().secret_key).encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(key))
+
+
+def encrypt_secret(value: str) -> str:
+    """Encrypt a third-party token before it goes into the database (key derived from SECRET_KEY)."""
+    return _fernet().encrypt(value.encode("utf-8")).decode("ascii")
+
+
+def decrypt_secret(value: str) -> str | None:
+    """None when it can't be read, e.g. after SECRET_KEY changed: the token must then be entered again."""
+    try:
+        return _fernet().decrypt(value.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        return None

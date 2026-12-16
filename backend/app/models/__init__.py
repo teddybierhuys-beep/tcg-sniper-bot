@@ -13,3 +13,6 @@ from app.models.purchasing import (  # noqa: F401
     PurchaseHistory, PurchasePreparation, PurchaseStatus, SupplierLead, SupplierQuote, SupplierStatus,
 )
 from app.models.inventory import DealDecision, DealRecord, SaleRecord  # noqa: F401
+from app.models.whatnot import (  # noqa: F401
+    WhatnotConnection, WhatnotItemState, WhatnotLink, WhatnotListing, WhatnotOrderItem,
+)

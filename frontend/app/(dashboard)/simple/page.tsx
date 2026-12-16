@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Bell, ExternalLink, Rocket, ShoppingBag, Sparkles, Store, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { WhatnotCard } from "@/components/simple/WhatnotCard";
 import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, Select, Table } from "@/components/ui";
 import { api, centsToEuros, eurosToCents, formatMoney, timeAgo } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -345,6 +346,8 @@ export default function SimplePage() {
           </ul>
         </Card>
       )}
+
+      <WhatnotCard onSynced={reload} />
 
       <WhatnotCalculator fees={data.whatnot_fees} packaging={data.packaging_cents} />
 

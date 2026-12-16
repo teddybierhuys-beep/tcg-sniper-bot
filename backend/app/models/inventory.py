@@ -24,6 +24,8 @@ class SaleRecord(TimestampMixin, Base):
     reference: Mapped[str | None] = mapped_column(String(120))
     notes: Mapped[str | None] = mapped_column(Text)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    # Set when the sale came from a Whatnot order (one Whatnot item can span two purchase lots).
+    whatnot_item_id: Mapped[str | None] = mapped_column(String(32), index=True)
 
 
 class DealDecision(str, enum.Enum):

@@ -59,6 +59,17 @@ def _opportunity_job() -> None:
         log.exception("Opportunity alert job failed")
 
 
+def _whatnot_job() -> None:
+    from app.services.whatnot_sync import run_sync
+    try:
+        with SessionLocal() as db:
+            result = run_sync(db)
+            if result and result.get("error"):
+                log.warning("Whatnot sync: %s", result["error"])
+    except Exception:
+        log.exception("Whatnot sync job failed")
+
+
 def start_scheduler() -> None:
     if scheduler.running:
         return
@@ -67,6 +78,8 @@ def start_scheduler() -> None:
     scheduler.add_job(_scan_job, "interval", minutes=1, id="stock_scan",
                       replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(_opportunity_job, "interval", minutes=15, id="opportunity_alerts",
+                      replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(_whatnot_job, "interval", minutes=15, id="whatnot_sync",
                       replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(_telegram_job, "interval", minutes=1, id="telegram",
                       replace_existing=True, max_instances=1, coalesce=True)
