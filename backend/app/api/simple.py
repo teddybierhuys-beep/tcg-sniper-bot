@@ -25,7 +25,7 @@ from app.models import (
     SaleRecord, Shop, StockSnapshot, StockStatus, User,
 )
 from app.scanners.runner import release_boost_active, scanner_state
-from app.services import telegram, whatnot
+from app.services import telegram, whatnot, whatnot_sync
 from app.services.bootstrap import get_or_create_settings
 from app.services.discovery import page_name
 from app.services.inventory import InventoryError, sold_quantity, unit_cost, validate_sale_quantity
@@ -190,6 +190,8 @@ def record_purchase(body: PurchaseIn, db: Session = Depends(get_db)):
                           order_reference=body.supplier, location=body.location,
                           notes=f"Supplier: {body.supplier}" if body.supplier else None, is_demo=product.is_demo)
     db.add(lot)
+    db.flush()
+    whatnot_sync.retry_open_items(db)   # Whatnot sales that were waiting for this stock
     db.commit()
     return {"lot_id": lot.id, "product_id": product.id, "product": product.name}
 
