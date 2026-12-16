@@ -25,10 +25,14 @@ def _release_activation_job() -> None:
 def _scan_job() -> None:
     if not scan_lock.acquire(blocking=False):
         return  # a scan is already running
-    client = PoliteClient()
+    from app.services.discovery import discover_due
+    client = PoliteClient()  # one client: the per-shop waiting time covers scans and sitemap reads together
     try:
         with SessionLocal() as db:
-            scan_due_shops(db, client)
+            events = sum(r.events for r in scan_due_shops(db, client))
+            events += discover_due(db, client)
+        if events:
+            _telegram_job()  # send right away instead of waiting for the next minute
     except Exception:
         log.exception("Scan job failed")
     finally:

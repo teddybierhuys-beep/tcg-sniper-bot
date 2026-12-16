@@ -96,3 +96,15 @@ class Notification(Base):
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+
+
+class DiscoveredPage(Base):
+    """A product page seen in a shop's sitemap. Used to alert on pages that newly appear."""
+
+    __tablename__ = "discovered_pages"
+    __table_args__ = (UniqueConstraint("shop_id", "url", name="uq_discovered_pages_shop_url"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    url: Mapped[str] = mapped_column(String(500), nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

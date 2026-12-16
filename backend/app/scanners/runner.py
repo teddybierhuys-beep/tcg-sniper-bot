@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.base import AdapterError, BlockedError, Observation
 from app.adapters.registry import ADAPTERS, build_adapter
+from app.core.config import get_settings
 from app.models import (
-    ConnectionStatus, MonitoringMethod, Notification, PriceHistory, PriceKind, Product, ProductWatchlist,
+    ConnectionStatus, PokemonSet, ReleaseSchedule, ScheduleStatus, MonitoringMethod, Notification, PriceHistory, PriceKind, Product, ProductWatchlist,
     ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
 )
 from app.scanners.http import PoliteClient
@@ -79,6 +80,39 @@ class ShopScanSummary:
     skipped_reason: str | None = None
 
 
+def release_boost_active(db: Session, shop: Shop, now: datetime) -> bool:
+    """True when this shop watches a product of a set that is being released right now: from
+    release_boost_days_before before the release date until release_boost_days_after after it,
+    or within the same window after its release schedule switched monitoring on."""
+    from app.services.bootstrap import get_or_create_settings
+    cfg = get_settings()
+    manual_until = _aware(get_or_create_settings(db).release_boost_until)
+    if manual_until and now <= manual_until:
+        return True
+    today = now.date()
+    targets = scan_targets(db, shop.id)
+    set_ids = {w.product.set_id for w in targets if w.product.set_id}
+    if not set_ids:
+        return False
+    for st in db.scalars(select(PokemonSet).where(PokemonSet.id.in_(set_ids))).all():
+        if st.release_date and (st.release_date - timedelta(days=cfg.release_boost_days_before)
+                                <= today <= st.release_date + timedelta(days=cfg.release_boost_days_after)):
+            return True
+    for sch in db.scalars(select(ReleaseSchedule).where(ReleaseSchedule.set_id.in_(set_ids),
+                                                        ReleaseSchedule.status == ScheduleStatus.active)).all():
+        started = _aware(sch.activated_at)
+        if started and started <= now <= started + timedelta(days=cfg.release_boost_days_after):
+            return True
+    return False
+
+
+def effective_interval(db: Session, shop: Shop, now: datetime) -> timedelta:
+    minutes = shop.scan_interval_minutes
+    if release_boost_active(db, shop, now):
+        minutes = min(minutes, get_settings().scanner_release_interval_minutes)
+    return timedelta(minutes=minutes)
+
+
 def _notify(db: Session, category: str, key: str, title: str, body: str, w: ProductWatchlist) -> bool:
     """Insert a notification unless one with the same dedupe key exists."""
     if db.scalar(select(Notification.id).where(Notification.dedupe_key == key)):
@@ -107,14 +141,18 @@ def _record(db: Session, w: ProductWatchlist, obs: Observation, observed_at: dat
 
     name, shop = w.product.name, w.shop.name
     price_txt = f" for €{obs.price_cents / 100:.2f}" if obs.price_cents is not None else ""
+    limit_txt = f" Shop limit: max {w.max_per_order} per order." if w.max_per_order else ""
     events = 0
     now_in = obs.stock_status == StockStatus.in_stock
     if now_in and prev is None:
         events += _notify(db, "new_listing", f"new_listing:{w.product_id}:{w.shop_id}",
-                          f"In stock: {name} at {shop}", f"First check found it in stock{price_txt}.", w)
+                          f"In stock: {name} at {shop}", f"First check found it in stock{price_txt}.{limit_txt}", w)
     elif now_in and prev.stock_status != StockStatus.in_stock:
         events += _notify(db, "restock", f"restock:{w.product_id}:{w.shop_id}:{snap.id}",
-                          f"Restock: {name} at {shop}", f"Back in stock{price_txt} (was {prev.stock_status.value}).", w)
+                          f"Restock: {name} at {shop}", f"Back in stock{price_txt} (was {prev.stock_status.value}).{limit_txt}", w)
+    if obs.stock_status == StockStatus.preorder and (prev is None or prev.stock_status != StockStatus.preorder):
+        events += _notify(db, "restock", f"preorder:{w.product_id}:{w.shop_id}:{snap.id}",
+                          f"Pre-order open: {name} at {shop}", f"Can be pre-ordered now{price_txt}.{limit_txt}", w)
     if obs.price_cents is not None and last_price is not None and obs.price_cents < last_price:
         events += _notify(db, "price_drop", f"price_drop:{w.product_id}:{w.shop_id}:{snap.id}",
                           f"Price drop: {name} at {shop}",
@@ -174,7 +212,7 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
             db.commit()
 
     now = now_fn()
-    interval = timedelta(minutes=shop.scan_interval_minutes)
+    interval = effective_interval(db, shop, now)
     if summary.succeeded and not summary.blocked:
         shop.consecutive_failures = 0
         shop.connection_status = ConnectionStatus.active

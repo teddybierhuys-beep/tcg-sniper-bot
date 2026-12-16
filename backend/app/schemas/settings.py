@@ -19,6 +19,9 @@ class SettingsOut(BaseModel):
     min_profit_cents: int
     min_margin_pct: float
     min_roi_pct: float
+    whatnot_commission_pct: float
+    whatnot_processing_pct: float
+    whatnot_processing_fixed_cents: int
 
 
 class SettingsUpdate(BaseModel):
@@ -36,3 +39,6 @@ class SettingsUpdate(BaseModel):
     min_profit_cents: int | None = Field(default=None, ge=0, le=10_000_000)
     min_margin_pct: float | None = Field(default=None, ge=0, le=1000)
     min_roi_pct: float | None = Field(default=None, ge=0, le=10000)
+    whatnot_commission_pct: float | None = Field(default=None, ge=0, le=100)
+    whatnot_processing_pct: float | None = Field(default=None, ge=0, le=100)
+    whatnot_processing_fixed_cents: int | None = Field(default=None, ge=0, le=100_000)

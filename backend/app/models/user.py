@@ -1,19 +1,25 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin
 
 
 class User(TimestampMixin, Base):
-    """The person who logs in. Pokémon Sniper is a single-user tool."""
+    """A person who logs in. All accounts share the same business data (one shop, one stock);
+    the first account is the owner and can add or remove the others."""
 
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_owner: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    # Simple mode: a short menu with only the everyday pages.
+    simple_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    # Personal Telegram chat: this person also receives the shop alerts.
+    telegram_chat_id: Mapped[str | None] = mapped_column(String(64))
 
     sessions: Mapped[list["UserSession"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 

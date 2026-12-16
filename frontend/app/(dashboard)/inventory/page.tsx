@@ -8,7 +8,7 @@ import { api, eurosToCents, formatDate, formatMoney, localInputToIso } from "@/l
 import type { InventoryData, Lot, Product, Shop } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
-const PLATFORMS = ["cardmarket", "ebay", "vinted", "marktplaats", "local", "other"];
+const PLATFORMS = ["whatnot", "cardmarket", "ebay", "vinted", "marktplaats", "local", "other"];
 const money = (v: string) => eurosToCents(v);
 
 function Profit({ cents }: { cents: number | null }) {
