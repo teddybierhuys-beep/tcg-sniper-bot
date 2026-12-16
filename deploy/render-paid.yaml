@@ -2,7 +2,7 @@
 # To use it, give this path (deploy/render-paid.yaml) when creating the Blueprint.
 # See docs/deployment.md before using it. It creates paid resources.
 projects:
-  - name: pokemon-sniper
+  - name: tcg-sniper-bot
     environments:
       - name: production
         services:

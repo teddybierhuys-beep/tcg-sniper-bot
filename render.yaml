@@ -5,12 +5,12 @@
 # - the free database is deleted by Render 30 days after it is created (plus a 14-day grace period).
 # For a permanent paid setup see deploy/render-paid.yaml and docs/deployment.md.
 projects:
-  - name: pokemon-sniper
+  - name: tcg-sniper-bot
     environments:
       - name: test
         services:
           - type: web
-            name: pokemon-sniper
+            name: tcg-sniper-bot
             runtime: docker
             plan: free
             region: frankfurt
@@ -26,7 +26,7 @@ projects:
                 generateValue: true
               - key: DATABASE_URL
                 fromDatabase:
-                  name: pokemon-sniper-db
+                  name: tcg-sniper-bot-db
                   property: connectionString
               # Optional extras. Leave empty when Render asks; you can add them later.
               - key: TELEGRAM_BOT_TOKEN
@@ -34,7 +34,7 @@ projects:
               - key: ANTHROPIC_API_KEY
                 sync: false
         databases:
-          - name: pokemon-sniper-db
+          - name: tcg-sniper-bot-db
             plan: free
             region: frankfurt
             postgresMajorVersion: "16"
