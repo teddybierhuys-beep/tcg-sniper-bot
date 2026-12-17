@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     session_cookie_name: str = "ps_session"
     login_rate_limit: str = "5/minute"
+    # Hours a one-time "choose your password" link stays valid.
+    login_link_hours: int = 72
+    # Forgotten owner password: set OWNER_RESET_CODE (at least 16 characters) in the hosting dashboard,
+    # then use "Wachtwoord vergeten?" on the login page. Remove it again afterwards.
+    owner_reset_code: str = ""
     default_rate_limit: str = "300/minute"
     scheduler_enabled: bool = True
     # Scanner politeness settings

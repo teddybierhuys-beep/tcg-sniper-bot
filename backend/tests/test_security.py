@@ -3,7 +3,9 @@ import pytest
 from app.core.config import Settings, production_problems
 from app.main import app, create_app
 
-PUBLIC = {"/api/health", "/api/auth/setup", "/api/auth/login", "/api/auth/status", "/api/auth/logout"}
+PUBLIC = {"/api/health", "/api/auth/setup", "/api/auth/login", "/api/auth/status", "/api/auth/logout",
+          # One-time password links and owner recovery: protected by a secret code instead of a login.
+          "/api/auth/link", "/api/auth/link/{token}", "/api/auth/owner-reset"}
 
 
 def test_every_api_route_requires_login(client):

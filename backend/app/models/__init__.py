@@ -5,7 +5,7 @@ from app.models.monitoring import (  # noqa: F401
 )
 from app.models.settings import UserSettings  # noqa: F401
 from app.models.shop import ConnectionStatus, MonitoringMethod, Shop, ShopRestriction  # noqa: F401
-from app.models.user import User, UserSession  # noqa: F401
+from app.models.user import LoginLink, User, UserSession  # noqa: F401
 from app.models.planning import ProductWatchlist, ReleaseSchedule, ScheduleStatus  # noqa: F401
 from app.models.market import MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence  # noqa: F401
 from app.models.purchasing import (  # noqa: F401

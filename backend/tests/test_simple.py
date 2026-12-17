@@ -209,3 +209,57 @@ def test_restock_alert_goes_to_every_chat_with_button(db, intertoys, monkeypatch
     assert "max 2 per order" in sent[0]["text"]
     assert "chat not found" in settings.telegram_last_error
     client.close()
+
+
+def test_invite_link_lets_new_person_choose_own_password(auth_client, client):
+    from tests.conftest import PASSWORD as OWNER_PW
+    r = auth_client.post("/api/team/users", json={"username": "Matthew"})
+    assert r.status_code == 201
+    body = r.json()
+    code, uid = body["link_code"], body["id"]
+    assert body["password_set"] is False
+    # Before choosing a password nobody can log in as Matthew.
+    auth_client.post("/api/auth/logout")
+    assert client.post("/api/auth/login", json={"username": "Matthew", "password": "!"}).status_code == 401
+    assert client.get(f"/api/auth/link/{code}").json() == {"username": "Matthew", "new_account": True}
+    assert client.post("/api/auth/link", json={"token": code, "new_password": "short"}).status_code == 422
+    r = client.post("/api/auth/link", json={"token": code, "new_password": "matthews-own-secret"})
+    assert r.status_code == 200
+    assert client.get("/api/auth/status").json()["username"] == "Matthew"
+    # The link is used up.
+    assert client.get(f"/api/auth/link/{code}").status_code == 404
+    assert client.post("/api/auth/link", json={"token": code, "new_password": "something-else-123"}).status_code == 404
+    # Login is not case-sensitive for the name.
+    client.post("/api/auth/logout")
+    assert client.post("/api/auth/login", json={"username": "matthew", "password": "matthews-own-secret"}).status_code == 200
+    # Owner can send a fresh link (forgotten password) but never sees the password.
+    client.post("/api/auth/logout")
+    client.post("/api/auth/login", json={"username": "trainer", "password": OWNER_PW})
+    users = {u["username"]: u for u in client.get("/api/team/users").json()}
+    assert users["Matthew"]["password_set"] is True
+    r = client.post(f"/api/team/users/{uid}/link")
+    assert r.status_code == 200 and r.json()["link_code"] != code
+    assert client.get(f"/api/auth/link/{r.json()['link_code']}").json()["new_account"] is False
+
+
+def test_expired_link_rejected(auth_client, db):
+    from datetime import datetime, timedelta, timezone
+    from app.models import LoginLink
+    code = auth_client.post("/api/team/users", json={"username": "broer"}).json()["link_code"]
+    link = db.query(LoginLink).one()
+    link.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db.commit()
+    assert auth_client.get(f"/api/auth/link/{code}").status_code == 404
+
+
+def test_owner_reset_code(auth_client, monkeypatch):
+    from app.core.config import get_settings
+    auth_client.post("/api/auth/logout")
+    body = {"code": "x" * 20, "new_password": "brand-new-owner-pw"}
+    assert auth_client.post("/api/auth/owner-reset", json=body).status_code == 403   # off by default
+    monkeypatch.setattr(get_settings(), "owner_reset_code", "y" * 20)
+    assert auth_client.get("/api/auth/owner-reset").json() == {"enabled": True}
+    assert auth_client.post("/api/auth/owner-reset", json=body).status_code == 401
+    body["code"] = "y" * 20
+    assert auth_client.post("/api/auth/owner-reset", json=body).status_code == 200
+    assert auth_client.get("/api/auth/status").json()["username"] == "trainer"

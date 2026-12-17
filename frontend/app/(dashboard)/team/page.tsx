@@ -6,7 +6,38 @@ import { Alert, Badge, Button, Card, Checkbox, Input, PageHeader, Table } from "
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
-type Account = { id: number; username: string; is_owner: boolean; simple_mode: boolean; telegram_chat_id: string | null; is_me: boolean };
+type Account = {
+  id: number; username: string; is_owner: boolean; simple_mode: boolean; telegram_chat_id: string | null; is_me: boolean;
+  password_set: boolean;
+};
+type WithLink = Account & { link_code: string; link_expires_at: string };
+
+function linkFor(code: string) {
+  return `${window.location.origin}/welkom#${code}`;
+}
+
+/** Shows a one-time link with buttons to copy it or share it (WhatsApp etc. on a phone). */
+function LinkBox({ name, link, expires }: { name: string; link: string; expires: string }) {
+  const [copied, setCopied] = useState(false);
+  const until = new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
+    .format(new Date(expires));
+  const canShare = typeof navigator !== "undefined" && "share" in navigator;
+  return (
+    <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-900 dark:bg-blue-950">
+      <p>Stuur deze link naar <b>{name}</b>. Met de link kiest {name} zelf een wachtwoord. Niemand anders krijgt dat wachtwoord te zien, jij ook niet.</p>
+      <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Inloglink"
+        className="w-full rounded-md border border-zinc-300 bg-white px-2 py-1.5 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-950" />
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}>
+          {copied ? "Gekopieerd" : "Kopieer link"}
+        </Button>
+        {canShare && <Button type="button" variant="secondary"
+          onClick={() => void navigator.share({ text: `Je login voor de TCG sniper app: ${link}` }).catch(() => undefined)}>Deel link</Button>}
+      </div>
+      <p className="text-xs text-zinc-600 dark:text-zinc-400">De link werkt één keer en verloopt op {until}. Werkt hij niet meer? Maak hieronder een nieuwe.</p>
+    </div>
+  );
+}
 
 function useAction() {
   const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
@@ -72,52 +103,54 @@ function MyAccount({ me, onDone }: { me: Account; onDone: () => Promise<void> })
 }
 
 function AddAccount({ onDone }: { onDone: () => Promise<void> }) {
-  const [f, setF] = useState({ username: "", password: "", simple: true });
+  const [f, setF] = useState({ username: "", simple: true });
+  const [made, setMade] = useState<WithLink | null>(null);
   const { msg, busy, run } = useAction();
   return (
     <Card title="Login toevoegen" subtitle="Bijvoorbeeld voor je broer. Jullie zien dezelfde producten, voorraad en meldingen.">
       <form className="space-y-3" onSubmit={(e) => {
         e.preventDefault();
         void run(async () => {
-          await api("/api/team/users", { method: "POST", body: JSON.stringify({ username: f.username.trim(), password: f.password, simple_mode: f.simple }) });
-          const name = f.username;
-          setF({ username: "", password: "", simple: true });
+          const res = await api<WithLink>("/api/team/users", { method: "POST", body: JSON.stringify({ username: f.username.trim(), simple_mode: f.simple }) });
+          setMade(res);
+          setF({ username: "", simple: true });
           await onDone();
-          return `Login "${name}" is gemaakt. Geef de gebruikersnaam en het wachtwoord door; het adres is hetzelfde als dat van jou.`;
+          return `Login "${res.username}" is gemaakt.`;
         });
       }}>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="max-w-xs">
           <Input label="Gebruikersnaam (letters, cijfers, - _ .)" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} required minLength={3} />
-          <Input label="Wachtwoord (minstens 10 tekens)" type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required minLength={10} autoComplete="new-password" />
         </div>
         <Checkbox label="Start in simpele modus" checked={f.simple} onChange={(e) => setF({ ...f, simple: e.target.checked })} />
+        <p className="text-xs text-zinc-500">Je hoeft geen wachtwoord te verzinnen. Je krijgt een link die je doorstuurt; daarmee kiest de ander zelf een wachtwoord.</p>
         <Button disabled={busy}>Login maken</Button>
         {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+        {made && <LinkBox name={made.username} link={linkFor(made.link_code)} expires={made.link_expires_at} />}
       </form>
     </Card>
   );
 }
 
 function AccountRow({ a, owner, onDone }: { a: Account; owner: boolean; onDone: () => Promise<void> }) {
-  const [pw, setPw] = useState("");
+  const [link, setLink] = useState<WithLink | null>(null);
   const { msg, busy, run } = useAction();
   return (
     <tr>
-      <td>{a.username} {a.is_me && <Badge tone="blue">jij</Badge>} {a.is_owner && <Badge>eigenaar</Badge>}</td>
+      <td>
+        {a.username} {a.is_me && <Badge tone="blue">jij</Badge>} {a.is_owner && <Badge>eigenaar</Badge>}
+        {!a.password_set && <Badge tone="amber" title="Heeft de link nog niet gebruikt">wacht op wachtwoord</Badge>}
+      </td>
       <td>{a.simple_mode ? "Simpel" : "Alles"}</td>
       <td>{a.telegram_chat_id ? <Badge tone="green">gekoppeld</Badge> : <Badge>nee</Badge>}</td>
       <td>
         {owner && !a.is_me && (
           <div className="flex flex-wrap items-center gap-2">
-            <input aria-label={`Nieuw wachtwoord voor ${a.username}`} type="password" placeholder="Nieuw wachtwoord" value={pw}
-              onChange={(e) => setPw(e.target.value)} autoComplete="new-password"
-              className="w-40 rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-950" />
-            <Button variant="secondary" disabled={busy || pw.length < 10} onClick={() => void run(async () => {
-              await api(`/api/team/users/${a.id}/password`, { method: "PUT", body: JSON.stringify({ new_password: pw }) });
-              setPw("");
-              return "Wachtwoord gewijzigd.";
-            })}>Wijzig</Button>
+            <Button variant="secondary" disabled={busy} title="Bijvoorbeeld als het wachtwoord vergeten is" onClick={() => void run(async () => {
+              setLink(await api<WithLink>(`/api/team/users/${a.id}/link`, { method: "POST" }));
+              return "Nieuwe link gemaakt. Oude links werken niet meer.";
+            })}>Nieuwe inloglink</Button>
             <Button variant="danger" disabled={busy} onClick={() => void run(async () => {
+              if (!window.confirm(`Login van ${a.username} verwijderen?`)) return "Niet verwijderd.";
               await api(`/api/team/users/${a.id}`, { method: "DELETE" });
               await onDone();
               return "Verwijderd.";
@@ -125,6 +158,7 @@ function AccountRow({ a, owner, onDone }: { a: Account; owner: boolean; onDone: 
           </div>
         )}
         {msg && <div className="mt-1"><Alert kind={msg.kind}>{msg.text}</Alert></div>}
+        {link && <div className="mt-2"><LinkBox name={link.username} link={linkFor(link.link_code)} expires={link.link_expires_at} /></div>}
       </td>
     </tr>
   );
