@@ -329,3 +329,32 @@ def test_migration_moves_existing_data_into_owner_workspace(owner):
         s.add(Workspace(name="Nieuw"))
         s.commit()
         assert s.scalar(text("SELECT max(id) FROM workspaces")) == 2
+
+
+# ---------- feedback and launch offer ----------
+
+def test_feedback_reaches_app_owner_and_answer_goes_back(owner, two_shops):
+    a, b = two_shops
+    r = a.post("/api/feedback", json={"kind": "idea", "message": "Graag Cardmarket-import", "page": "/platformen"})
+    assert r.status_code == 201
+    assert b.get("/api/feedback").json() == []            # other businesses never see it
+    assert a.get("/api/admin/feedback").status_code == 403
+    inbox = owner.get("/api/admin/feedback").json()
+    assert inbox["open"] == 1 and inbox["items"][0]["workspace"] == "Kaarten A"
+    fid = inbox["items"][0]["id"]
+    assert owner.put(f"/api/admin/feedback/{fid}", json={"status": "planned", "reply": "Komt eraan!"}).status_code == 200
+    mine = a.get("/api/feedback").json()[0]
+    assert mine["status"] == "planned" and mine["reply"] == "Komt eraan!"
+
+
+def test_first_ten_businesses_get_three_months(owner, signup_on, monkeypatch, db):
+    monkeypatch.setattr(get_settings(), "launch_offer_count", 2)
+    assert TestClient(app).get("/api/auth/offer").json() == {"trial_days": 90, "offer_places_left": 2, "offer_days": 90}
+    for i in range(3):
+        _signup(f"Winkel {i}", f"w{i}@example.com")
+    with scoped(db, None):
+        days = [(w.trial_ends_at - w.created_at).days for w in
+                db.query(Workspace).filter(Workspace.is_platform.is_(False)).order_by(Workspace.id)]
+    assert days[:2] == [89, 89] or days[:2] == [90, 90]
+    assert days[2] in (13, 14)
+    assert TestClient(app).get("/api/auth/offer").json()["offer_places_left"] == 0

@@ -19,10 +19,15 @@ export default function SignupPage() {
   const [terms, setTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [offer, setOffer] = useState<{ trial_days: number; offer_places_left: number } | null>(null);
 
   useEffect(() => {
     if (status?.authenticated) router.replace("/simple");
   }, [status, router]);
+
+  useEffect(() => {
+    api<{ trial_days: number; offer_places_left: number }>("/api/auth/offer").then(setOffer).catch(() => undefined);
+  }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -56,7 +61,14 @@ export default function SignupPage() {
           <Alert kind="info">Aanmelden is op dit moment niet mogelijk. <Link href="/login" className="underline">Terug naar inloggen</Link></Alert>
         ) : (
           <>
-            <p className="text-sm text-zinc-500">Probeer de app 14 dagen gratis. Je hoeft nu niets te betalen.</p>
+            {offer && offer.offer_places_left > 0 ? (
+              <Alert kind="success">
+                Lanceringsactie: de eerste klanten gebruiken de app <b>{Math.round(offer.trial_days / 30)} maanden gratis</b>.
+                Nog {offer.offer_places_left} {offer.offer_places_left === 1 ? "plek" : "plekken"} vrij. Je hoeft nu niets te betalen.
+              </Alert>
+            ) : (
+              <p className="text-sm text-zinc-500">Probeer de app {offer?.trial_days ?? 14} dagen gratis. Je hoeft nu niets te betalen.</p>
+            )}
             <Input label="Naam van je bedrijf" value={business} onChange={(e) => setBusiness(e.target.value)} required minLength={2} maxLength={120} />
             <Input label="E-mailadres" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
             <Input label="Wachtwoord (minstens 10 tekens)" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
@@ -70,7 +82,7 @@ export default function SignupPage() {
               <Link href="/verwerkersovereenkomst" target="_blank" className="text-blue-600 hover:underline dark:text-blue-400">Verwerkersovereenkomst</Link>
             </p>
             {error && <Alert>{error}</Alert>}
-            <Button type="submit" disabled={busy || !terms} className="w-full">{busy ? "Even wachten…" : "Start gratis proefperiode"}</Button>
+            <Button type="submit" disabled={busy || !terms} className="w-full">{busy ? "Even wachten…" : "Start gratis"}</Button>
             <p className="text-center text-sm">Al een account? <Link href="/login" className="text-blue-600 hover:underline dark:text-blue-400">Inloggen</Link></p>
           </>
         )}

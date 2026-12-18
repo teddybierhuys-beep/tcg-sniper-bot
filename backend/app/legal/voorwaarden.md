@@ -22,7 +22,7 @@ De app helpt verkopers van verzamelkaarten met overzicht: voorraad, inkoop, verk
 
 ## 4. Proefperiode, abonnement en betalen
 
-- Nieuwe accounts krijgen een gratis proefperiode van 14 dagen. Daarna kies je een abonnement om de app te blijven gebruiken.
+- Nieuwe accounts krijgen een gratis proefperiode van 14 dagen. Lanceringsactie: de eerste 10 bedrijven die zich aanmelden krijgen 3 maanden (90 dagen) gratis. Daarna kies je een abonnement om de app te blijven gebruiken.
 - Het abonnement loopt per maand en wordt vooraf betaald via onze betaalprovider (Mollie). Prijzen staan op de abonnementspagina en zijn inclusief btw, tenzij anders vermeld.
 - Je kunt op elk moment opzeggen in de app. Je houdt toegang tot het einde van de betaalde maand. Betaalde maanden worden niet terugbetaald.
 - Wij mogen prijzen aanpassen. Je hoort dat minstens 30 dagen van tevoren; je mag dan opzeggen voordat de nieuwe prijs ingaat.

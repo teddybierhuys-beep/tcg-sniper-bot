@@ -18,3 +18,4 @@ from app.models.whatnot import (  # noqa: F401
     WhatnotConnection, WhatnotItemState, WhatnotLink, WhatnotListing, WhatnotOrderItem,
 )
 from app.models.platforms import SalesPlatform  # noqa: F401
+from app.models.feedback import Feedback  # noqa: F401

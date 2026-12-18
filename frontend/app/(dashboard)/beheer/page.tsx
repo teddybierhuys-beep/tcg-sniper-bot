@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Alert, Badge, Button, PageHeader, Select, Table } from "@/components/ui";
+import { Alert, Badge, Button, Card, PageHeader, Select, Table, Textarea } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
@@ -63,6 +63,66 @@ export default function AdminPage() {
           </tbody>
         </Table>
       )}
+      <FeedbackInbox />
     </div>
+  );
+}
+
+type Feedback = {
+  id: number; kind: string; message: string; page: string | null; status: string; reply: string | null;
+  created_at: string; workspace: string; user: string | null;
+};
+const KINDS: Record<string, string> = { idea: "Idee", problem: "Probleem", question: "Vraag", other: "Anders" };
+const STATUS_TONE: Record<string, "gray" | "blue" | "green"> = { new: "gray", planned: "blue", done: "green" };
+const STATUS_LABEL: Record<string, string> = { new: "Nieuw", planned: "Gepland", done: "Opgelost" };
+
+/** Everything customers sent via "Feedback geven". Answer, plan or close it; they see your answer. */
+function FeedbackInbox() {
+  const { data, error, reload } = useApi<{ open: number; items: Feedback[] }>("/api/admin/feedback");
+  return (
+    <Card title={`Feedback van klanten${data ? ` (${data.open} open)` : ""}`}
+      subtitle="Je antwoord verschijnt bij de klant op de feedbackpagina.">
+      {error && <Alert>{error}</Alert>}
+      {data && data.items.length === 0 && <p className="text-sm text-zinc-500">Nog geen feedback ontvangen.</p>}
+      <ul className="space-y-3">{data?.items.map((f) => <FeedbackItem key={f.id} f={f} onSaved={reload} />)}</ul>
+    </Card>
+  );
+}
+
+function FeedbackItem({ f, onSaved }: { f: Feedback; onSaved: () => Promise<void> }) {
+  const [reply, setReply] = useState(f.reply ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function save(status: string) {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`/api/admin/feedback/${f.id}`, { method: "PUT", body: JSON.stringify({ status, reply }) });
+      await onSaved();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Er ging iets mis");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="space-y-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
+      <div className="flex flex-wrap items-center gap-2">
+        <b>{f.workspace}</b><span className="text-xs text-zinc-500">{f.user}</span>
+        <Badge>{KINDS[f.kind] ?? f.kind}</Badge>
+        <Badge tone={STATUS_TONE[f.status] ?? "gray"}>{STATUS_LABEL[f.status] ?? f.status}</Badge>
+        <span className="text-xs text-zinc-500">{d(f.created_at)}{f.page && ` · vanaf ${f.page}`}</span>
+      </div>
+      <p className="whitespace-pre-wrap">{f.message}</p>
+      <Textarea label="Antwoord aan de klant" rows={2} value={reply} onChange={(e) => setReply(e.target.value)} />
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" disabled={busy} onClick={() => void save("planned")}>Opslaan als gepland</Button>
+        <Button disabled={busy} onClick={() => void save("done")}>Opgelost</Button>
+        {f.status !== "new" && <Button variant="secondary" disabled={busy} onClick={() => void save("new")}>Terug naar nieuw</Button>}
+      </div>
+      {err && <Alert>{err}</Alert>}
+    </li>
   );
 }

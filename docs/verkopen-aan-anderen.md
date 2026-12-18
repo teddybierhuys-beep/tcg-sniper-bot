@@ -26,6 +26,7 @@ moeten per bedrijf worden voordat veel klanten de Product Manager gebruiken.
 | --- | --- | --- |
 | `SIGNUP_ENABLED` | `true` = nieuwe bedrijven kunnen zich aanmelden op /aanmelden | uit |
 | `TRIAL_DAYS` | Lengte van de gratis proefperiode | 14 |
+| `LAUNCH_OFFER_COUNT`, `LAUNCH_OFFER_DAYS` | Lanceringsactie: de eerste N bedrijven krijgen zoveel dagen gratis | 10, 90 |
 | `MOLLIE_API_KEY` | Zet abonnementen aan (Mollie). Zonder sleutel is alles gratis | leeg |
 | `PRICE_BASIC_CENTS`, `PRICE_PRO_CENTS` | Prijzen per maand in centen | 1500, 3000 |
 | `AI_LIMIT_TRIAL`, `AI_LIMIT_BASIC`, `AI_LIMIT_PRO` | AI-vragen per maand (-1 = onbeperkt) | 10, 0, 100 |
@@ -44,3 +45,7 @@ Concepten in `backend/app/legal/` (voorwaarden, privacy, verwerkersovereenkomst)
 ## Betaalde hosting
 
 Zie `deploy/render-betaald.yaml`. Nog niet actief.
+
+## Feedback
+
+Klanten sturen ideeën en problemen via "Feedback geven". Jij ziet ze onderaan /beheer, kunt antwoorden en ze op gepland of opgelost zetten; de klant ziet je antwoord.

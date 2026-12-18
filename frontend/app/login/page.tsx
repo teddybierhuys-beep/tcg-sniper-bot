@@ -73,7 +73,7 @@ export default function LoginPage() {
             {!setup && <ForgotPassword />}
             {!setup && status.signup_enabled && (
               <p className="border-t border-zinc-200 pt-4 text-center text-sm dark:border-zinc-800">
-                Nog geen account? <Link href="/aanmelden" className="text-blue-600 hover:underline dark:text-blue-400">Probeer het 14 dagen gratis</Link>
+                Nog geen account? <Link href="/aanmelden" className="text-blue-600 hover:underline dark:text-blue-400">Probeer het gratis</Link>
               </p>
             )}
           </>

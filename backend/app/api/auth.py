@@ -78,10 +78,26 @@ def auth_status(request: Request, db: Session = Depends(get_db)) -> AuthStatus:
                       signup_enabled=signup)
 
 
+def trial_days_for_new(db: Session) -> int:
+    """Launch offer: the first launch_offer_count businesses get launch_offer_days free."""
+    cfg = get_settings()
+    customers = db.scalar(select(func.count(Workspace.id)).where(Workspace.is_platform.is_(False))) or 0
+    return max(cfg.launch_offer_days, cfg.trial_days) if customers < cfg.launch_offer_count else cfg.trial_days
+
+
+@router.get("/offer")
+def launch_offer(db: Session = Depends(get_db)) -> dict:
+    """For the sign-up page: how long the free period is right now, and how many offer places are left."""
+    cfg = get_settings()
+    customers = db.scalar(select(func.count(Workspace.id)).where(Workspace.is_platform.is_(False))) or 0
+    return {"trial_days": trial_days_for_new(db), "offer_places_left": max(cfg.launch_offer_count - customers, 0),
+            "offer_days": cfg.launch_offer_days}
+
+
 def _new_workspace(db: Session, name: str, *, platform: bool = False) -> Workspace:
     now = datetime.now(timezone.utc)
     ws = Workspace(name=name, is_platform=platform, plan="free" if platform else "trial",
-                   trial_ends_at=None if platform else now + timedelta(days=get_settings().trial_days),
+                   trial_ends_at=None if platform else now + timedelta(days=trial_days_for_new(db)),
                    terms_accepted_at=None if platform else now)
     db.add(ws)
     db.flush()
