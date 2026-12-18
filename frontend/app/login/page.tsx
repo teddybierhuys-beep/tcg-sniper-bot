@@ -25,7 +25,7 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
     if (setup && password !== confirm) {
-      setError("The two passwords are not the same.");
+      setError("De twee wachtwoorden zijn niet hetzelfde.");
       return;
     }
     setBusy(true);
@@ -36,7 +36,7 @@ export default function LoginPage() {
       });
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(err instanceof Error ? err.message : "Er ging iets mis");
     } finally {
       setBusy(false);
     }
@@ -49,29 +49,91 @@ export default function LoginPage() {
           <Crosshair className="text-blue-600 dark:text-blue-400" aria-hidden />
           <h1 className="text-lg font-bold">Pokémon Sniper</h1>
         </div>
-        {status === null && !backendError && <p className="text-sm text-zinc-500">Connecting…</p>}
-        {backendError && <Alert>Cannot reach the backend. Is it running? ({backendError})</Alert>}
+        {status === null && !backendError && <p className="text-sm text-zinc-500">Verbinden…</p>}
+        {backendError && <Alert>De server reageert niet. Probeer het over een minuut opnieuw. ({backendError})</Alert>}
         {status && (
           <>
             <p className="text-sm text-zinc-500">
-              {setup ? "Welcome! Create your account. This is a one-time step." : "Log in to continue."}
+              {setup ? "Welkom! Maak je account. Dit doe je maar één keer." : "Log in om verder te gaan."}
             </p>
-            <Input label="Username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
-            <Input label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+            <Input label="Gebruikersnaam" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
+            <Input label="Wachtwoord" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
               autoComplete={setup ? "new-password" : "current-password"} minLength={setup ? 10 : undefined} required />
             {setup && (
               <>
-                <Input label="Repeat password" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
-                <p className="text-xs text-zinc-500">At least 10 characters. Letters, numbers, dot, dash and underscore for the username.</p>
+                <Input label="Herhaal wachtwoord" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
+                <p className="text-xs text-zinc-500">Minstens 10 tekens. Gebruikersnaam: letters, cijfers, punt, streepje en liggend streepje.</p>
               </>
             )}
             {error && <Alert>{error}</Alert>}
             <Button type="submit" disabled={busy} className="w-full">
-              {busy ? "Please wait…" : setup ? "Create account" : "Log in"}
+              {busy ? "Even wachten…" : setup ? "Account maken" : "Inloggen"}
             </Button>
+            {!setup && <ForgotPassword />}
           </>
         )}
       </form>
+    </div>
+  );
+}
+
+/** Forgotten password. Others ask the owner for a new link; the owner uses a recovery code
+ *  that they set themselves in the hosting dashboard (OWNER_RESET_CODE). */
+function ForgotPassword() {
+  const { refresh } = useAuth();
+  const [open, setOpen] = useState(false);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [code, setCode] = useState("");
+  const [pw, setPw] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function show() {
+    setOpen(true);
+    try {
+      setEnabled((await api<{ enabled: boolean }>("/api/auth/owner-reset")).enabled);
+    } catch {
+      setEnabled(false);
+    }
+  }
+
+  async function reset() {
+    setError(null);
+    setBusy(true);
+    try {
+      await api("/api/auth/owner-reset", { method: "POST", body: JSON.stringify({ code, new_password: pw }) });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Er ging iets mis");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return <button type="button" onClick={() => void show()} className="w-full text-center text-sm text-blue-600 hover:underline dark:text-blue-400">Wachtwoord vergeten?</button>;
+  }
+  return (
+    <div className="space-y-3 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
+      <p className="text-zinc-600 dark:text-zinc-400">
+        <b>Geen eigenaar?</b> Vraag de eigenaar om een nieuwe inloglink (Team &amp; logins). Daarmee kies je zelf een nieuw wachtwoord.
+      </p>
+      {enabled === false && (
+        <p className="text-zinc-600 dark:text-zinc-400">
+          <b>Eigenaar?</b> Ga in Render naar deze app, kies <b>Environment</b> en voeg <code>OWNER_RESET_CODE</code> toe met een
+          zelfbedachte code van minstens 16 tekens. Sla op, wacht tot de app opnieuw gestart is en kom hier terug.
+        </p>
+      )}
+      {enabled && (
+        <>
+          <p className="text-zinc-600 dark:text-zinc-400"><b>Eigenaar:</b> vul de herstelcode in die je in Render hebt gezet, en kies een nieuw wachtwoord.</p>
+          <Input label="Herstelcode" type="password" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
+          <Input label="Nieuw wachtwoord (minstens 10 tekens)" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" minLength={10} />
+          <Button type="button" disabled={busy || !code || pw.length < 10} onClick={() => void reset()} className="w-full">Wachtwoord opslaan</Button>
+          <p className="text-xs text-zinc-500">Haal daarna <code>OWNER_RESET_CODE</code> weer weg in Render.</p>
+          {error && <Alert>{error}</Alert>}
+        </>
+      )}
     </div>
   );
 }

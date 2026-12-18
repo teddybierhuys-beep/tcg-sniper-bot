@@ -5,12 +5,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from app.api.auth import NO_PASSWORD, create_login_link
 from app.api.deps import get_current_user
 from app.core.rate_limit import limiter
 from app.core.security import hash_password
 from app.database.session import get_db
 from app.models import User, UserSession
-from app.schemas.auth import Credentials
 from app.services import telegram
 
 router = APIRouter(prefix="/api", tags=["team"])
@@ -27,10 +27,18 @@ def require_owner(user: User = Depends(get_current_user)) -> User:
 
 def _out(u: User, me: User | None = None) -> dict:
     return {"id": u.id, "username": u.username, "is_owner": u.is_owner, "simple_mode": u.simple_mode,
-            "telegram_chat_id": u.telegram_chat_id, "is_me": me is not None and u.id == me.id}
+            "telegram_chat_id": u.telegram_chat_id, "is_me": me is not None and u.id == me.id,
+            "password_set": u.password_hash != NO_PASSWORD}
 
 
-class NewUser(Credentials):
+def _with_link(out: dict, token: str, expires) -> dict:
+    return {**out, "link_code": token, "link_expires_at": expires.isoformat()}
+
+
+class NewUser(BaseModel):
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")
+    # Leave empty (the normal way): the new person gets a one-time link and chooses their own password.
+    password: str | None = Field(default=None, min_length=10, max_length=200)
     simple_mode: bool = True
 
 
@@ -85,10 +93,25 @@ def add_user(request: Request, body: NewUser, owner: User = Depends(require_owne
         raise HTTPException(status.HTTP_409_CONFLICT, f"At most {MAX_USERS} accounts.")
     if db.scalar(select(User.id).where(func.lower(User.username) == body.username.lower())):
         raise HTTPException(status.HTTP_409_CONFLICT, "That username is already taken.")
-    u = User(username=body.username, password_hash=hash_password(body.password), simple_mode=body.simple_mode)
+    pw_hash = hash_password(body.password) if body.password else NO_PASSWORD
+    u = User(username=body.username, password_hash=pw_hash, simple_mode=body.simple_mode)
     db.add(u)
     db.commit()
-    return _out(u, owner)
+    if body.password:
+        return _out(u, owner)
+    return _with_link(_out(u, owner), *create_login_link(db, u))
+
+
+@router.post("/team/users/{user_id}/link")
+@limiter.limit("10/minute")
+def new_login_link(request: Request, user_id: int, owner: User = Depends(require_owner), db: Session = Depends(get_db)):
+    """A fresh one-time link so this person can (re)choose their own password, e.g. when they forgot it."""
+    u = db.get(User, user_id)
+    if u is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
+    if u.id == owner.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Change your own password in Settings.")
+    return _with_link(_out(u, owner), *create_login_link(db, u))
 
 
 @router.put("/team/users/{user_id}/password")

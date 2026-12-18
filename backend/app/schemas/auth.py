@@ -22,3 +22,13 @@ class AuthStatus(BaseModel):
     username: str | None = None
     is_owner: bool = False
     simple_mode: bool = False
+
+
+class UseLinkRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    new_password: str = Field(min_length=10, max_length=200)
+
+
+class OwnerResetRequest(BaseModel):
+    code: str = Field(max_length=200)
+    new_password: str = Field(min_length=10, max_length=200)

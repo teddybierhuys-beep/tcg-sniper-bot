@@ -22,6 +22,7 @@ class User(TimestampMixin, Base):
     telegram_chat_id: Mapped[str | None] = mapped_column(String(64))
 
     sessions: Mapped[list["UserSession"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    login_links: Mapped[list["LoginLink"]] = relationship(cascade="all, delete-orphan")
 
 
 class UserSession(Base):
@@ -36,3 +37,16 @@ class UserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
 
     user: Mapped[User] = relationship(back_populates="sessions")
+
+
+class LoginLink(Base):
+    """A one-time link with which a person chooses their own password (new login or forgotten password).
+    Only the hash of the code is stored; the link stops working once used or after it expires."""
+
+    __tablename__ = "login_links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
