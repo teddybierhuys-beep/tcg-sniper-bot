@@ -6,6 +6,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
+# Server-to-server calls that never use the login cookie and verify themselves (Mollie posts a
+# form with only a payment id; the payment is then fetched from Mollie).
+WEBHOOKS = {"/api/billing/webhook"}
 
 HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -32,7 +35,7 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         self.hsts = hsts
 
     async def dispatch(self, request: Request, call_next) -> Response:
-        if request.method in UNSAFE:
+        if request.method in UNSAFE and request.url.path not in WEBHOOKS:
             source = request.headers.get("origin") or request.headers.get("referer")
             if source and _origin(source) not in self.allowed and _origin(source) != _origin(str(request.base_url)):
                 return JSONResponse({"detail": "Cross-site request blocked"}, status_code=403)

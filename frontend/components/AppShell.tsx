@@ -8,9 +8,9 @@ import { useAuth } from "@/components/AuthProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NAV_ITEMS, SIMPLE_NAV } from "@/lib/navigation";
 
-function Sidebar({ onNavigate, simple }: { onNavigate?: () => void; simple: boolean }) {
+function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simple: boolean; admin: boolean }) {
   const pathname = usePathname();
-  const items = simple ? SIMPLE_NAV : NAV_ITEMS;
+  const items = (simple ? SIMPLE_NAV : NAV_ITEMS).filter((i) => (admin ? !i.customerOnly : !i.adminOnly));
   const built = items.filter((i) => i.built);
   const coming = items.filter((i) => !i.built);
   return (
@@ -65,9 +65,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const simple = Boolean(status?.simple_mode);
+  const admin = Boolean(status?.is_platform_admin);
 
   useEffect(() => {
     if (status && !status.authenticated) router.replace("/login");
+    // Trial or subscription ended: only the subscription page works until they choose a plan.
+    else if (status?.has_access === false && pathname !== "/abonnement") router.replace("/abonnement");
     else if (status?.simple_mode && pathname === "/") router.replace("/simple");
   }, [status, router, pathname]);
 
@@ -88,7 +91,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen">
       <aside className="hidden w-64 shrink-0 border-r border-zinc-200 bg-white lg:block dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="sticky top-0 h-screen"><Sidebar simple={simple} /></div>
+        <div className="sticky top-0 h-screen"><Sidebar simple={simple} admin={admin} /></div>
       </aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
@@ -97,7 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button className="absolute right-3 top-3 p-1" onClick={() => setMobileOpen(false)} aria-label="Close menu">
               <X size={18} />
             </button>
-            <Sidebar simple={simple} onNavigate={() => setMobileOpen(false)} />
+            <Sidebar simple={simple} admin={admin} onNavigate={() => setMobileOpen(false)} />
           </aside>
         </div>
       )}
@@ -107,7 +110,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Menu size={20} />
           </button>
           <div className="flex-1" />
-          <span className="text-sm text-zinc-500">{status.username}</span>
+          <span className="text-sm text-zinc-500">
+            {status.workspace_name && <span className="hidden font-medium text-zinc-700 sm:inline dark:text-zinc-300">{status.workspace_name} · </span>}
+            {status.username}
+          </span>
           <ThemeToggle />
           <button
             onClick={() => void logout()}

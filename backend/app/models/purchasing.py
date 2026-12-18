@@ -1,9 +1,10 @@
 import enum
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.models.workspace import TenantScoped
 from app.database.base import Base, TimestampMixin, utcnow
 
 
@@ -23,7 +24,7 @@ ACTIVE_STATUSES = (PurchaseStatus.detected, PurchaseStatus.evaluating, PurchaseS
 RESERVING_STATUSES = (PurchaseStatus.ready_for_review, PurchaseStatus.cart_prepared, PurchaseStatus.user_confirmed)
 
 
-class PurchasePreparation(TimestampMixin, Base):
+class PurchasePreparation(TenantScoped, TimestampMixin, Base):
     """A possible purchase going through the controlled workflow. The app never pays or orders."""
 
     __tablename__ = "purchase_preparations"
@@ -54,7 +55,7 @@ class PurchasePreparation(TimestampMixin, Base):
     shop = relationship("Shop")
 
 
-class PurchaseHistory(Base):
+class PurchaseHistory(TenantScoped, Base):
     """An order the user actually placed (registered when a preparation is marked 'ordered')."""
 
     __tablename__ = "purchase_history"
@@ -80,7 +81,7 @@ class PlanStatus(str, enum.Enum):
     cancelled = "cancelled"
 
 
-class AcquisitionPlan(TimestampMixin, Base):
+class AcquisitionPlan(TenantScoped, TimestampMixin, Base):
     __tablename__ = "acquisition_plans"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -95,7 +96,7 @@ class AcquisitionPlan(TimestampMixin, Base):
     product = relationship("Product")
 
 
-class AcquisitionPlanLine(Base):
+class AcquisitionPlanLine(TenantScoped, Base):
     __tablename__ = "acquisition_plan_lines"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -120,11 +121,12 @@ class SupplierStatus(str, enum.Enum):
     rejected = "rejected"
 
 
-class SupplierLead(TimestampMixin, Base):
+class SupplierLead(TenantScoped, TimestampMixin, Base):
     __tablename__ = "supplier_leads"
+    __table_args__ = (UniqueConstraint("workspace_id", "name", name="uq_supplier_leads_name"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(160), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
     website: Mapped[str | None] = mapped_column(String(255))
     country: Mapped[str | None] = mapped_column(String(2))
     contact_email: Mapped[str | None] = mapped_column(String(200))
@@ -142,7 +144,7 @@ class SupplierLead(TimestampMixin, Base):
     quotes: Mapped[list["SupplierQuote"]] = relationship(back_populates="supplier", cascade="all, delete-orphan")
 
 
-class SupplierQuote(TimestampMixin, Base):
+class SupplierQuote(TenantScoped, TimestampMixin, Base):
     __tablename__ = "supplier_quotes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -166,7 +168,7 @@ class BudgetScope(str, enum.Enum):
     shop = "shop"
 
 
-class BudgetAllocation(TimestampMixin, Base):
+class BudgetAllocation(TenantScoped, TimestampMixin, Base):
     """A spending limit for one set, product or shop (on top of the total budget)."""
 
     __tablename__ = "budget_allocations"

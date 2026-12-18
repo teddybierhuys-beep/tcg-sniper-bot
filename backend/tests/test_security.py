@@ -5,7 +5,11 @@ from app.main import app, create_app
 
 PUBLIC = {"/api/health", "/api/auth/setup", "/api/auth/login", "/api/auth/status", "/api/auth/logout",
           # One-time password links and owner recovery: protected by a secret code instead of a login.
-          "/api/auth/link", "/api/auth/link/{token}", "/api/auth/owner-reset"}
+          "/api/auth/link", "/api/auth/link/{token}", "/api/auth/owner-reset",
+          # Sign-up and "forgot password" (rate limited; sign-up is off unless SIGNUP_ENABLED is set),
+          # and Mollie's webhook (which only triggers a lookup at Mollie).
+          "/api/auth/signup", "/api/auth/forgot", "/api/billing/webhook",
+          "/api/legal/{name}"}   # terms and privacy statement: public texts
 
 
 def test_every_api_route_requires_login(client):

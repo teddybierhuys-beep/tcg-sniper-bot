@@ -7,7 +7,7 @@ class Credentials(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(max_length=64)
+    username: str = Field(max_length=254)   # username or e-mail address
     password: str = Field(max_length=200)
 
 
@@ -22,6 +22,24 @@ class AuthStatus(BaseModel):
     username: str | None = None
     is_owner: bool = False
     simple_mode: bool = False
+    workspace_name: str | None = None
+    is_platform_admin: bool = False
+    has_access: bool = True
+    signup_enabled: bool = False
+
+
+EMAIL = r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$"
+
+
+class SignupRequest(BaseModel):
+    business_name: str = Field(min_length=2, max_length=120)
+    email: str = Field(max_length=254, pattern=EMAIL)
+    password: str = Field(min_length=10, max_length=200)
+    accept_terms: bool
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(max_length=254)
 
 
 class UseLinkRequest(BaseModel):

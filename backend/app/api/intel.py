@@ -7,8 +7,8 @@ from app.api.deps import get_current_user
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.database.session import get_db
-from app.models import Notification
-from app.services import analyst, telegram
+from app.models import Notification, User
+from app.services import analyst, billing, telegram
 from app.services.bootstrap import get_or_create_settings
 from app.services.intelligence import restock_overview, saturation_overview
 
@@ -87,13 +87,21 @@ class QuestionIn(BaseModel):
 
 
 @router.get("/analyst")
-def analyst_status(db: Session = Depends(get_db)):
-    return {"configured": analyst.configured(), "model": get_settings().analyst_model, "brief": analyst.build_brief(db)}
+def analyst_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return {"configured": analyst.configured(), "model": get_settings().analyst_model, "brief": analyst.build_brief(db),
+            "allowance": billing.ai_allowance(user.workspace)}
 
 
 @router.post("/analyst/ask")
 @limiter.limit("10/minute")
-def analyst_ask(request: Request, body: QuestionIn, db: Session = Depends(get_db)):
+def analyst_ask(request: Request, body: QuestionIn, user: User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    if analyst.configured():
+        try:
+            billing.use_ai_question(user.workspace)   # monthly allowance per plan
+        except billing.BillingError as e:
+            raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, str(e)) from e
+        db.commit()
     try:
         return analyst.ask(db, body.question)
     except analyst.AnalystError as e:

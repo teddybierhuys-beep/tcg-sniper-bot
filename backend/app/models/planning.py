@@ -4,14 +4,15 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.models.workspace import TenantScoped
 from app.database.base import Base, TimestampMixin
 
 
-class ProductWatchlist(TimestampMixin, Base):
+class ProductWatchlist(TenantScoped, TimestampMixin, Base):
     """Which shop to watch for which product, and where (the product page URL)."""
 
     __tablename__ = "product_watchlists"
-    __table_args__ = (UniqueConstraint("product_id", "shop_id", name="uq_product_watchlists_product_shop"),)
+    __table_args__ = (UniqueConstraint("workspace_id", "product_id", "shop_id", name="uq_product_watchlists_product_shop"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
@@ -39,13 +40,14 @@ class ScheduleStatus(str, enum.Enum):
     paused = "paused"        # user paused it; never auto-activates
 
 
-class ReleaseSchedule(TimestampMixin, Base):
-    """When monitoring for a set should start. One per set."""
+class ReleaseSchedule(TenantScoped, TimestampMixin, Base):
+    """When monitoring for a set should start. One per set per workspace."""
 
     __tablename__ = "release_schedules"
+    __table_args__ = (UniqueConstraint("workspace_id", "set_id", name="uq_release_schedules_set_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    set_id: Mapped[int] = mapped_column(ForeignKey("sets.id", ondelete="CASCADE"), unique=True)
+    set_id: Mapped[int] = mapped_column(ForeignKey("sets.id", ondelete="CASCADE"), index=True)
     monitoring_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     auto_activate: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     status: Mapped[ScheduleStatus] = mapped_column(

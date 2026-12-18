@@ -1,8 +1,8 @@
-"""Accounts. Everyone shares the same business data; the owner (first account) manages logins.
+"""Accounts within one business. Everyone in a business shares its data; the owner manages logins.
 Each person has their own simple-mode choice and their own Telegram chat for alerts."""
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.auth import NO_PASSWORD, create_login_link
@@ -10,6 +10,7 @@ from app.api.deps import get_current_user
 from app.core.rate_limit import limiter
 from app.core.security import hash_password
 from app.database.session import get_db
+from app.database.tenancy import scoped
 from app.models import User, UserSession
 from app.services import telegram
 
@@ -91,7 +92,10 @@ def list_users(user: User = Depends(get_current_user), db: Session = Depends(get
 def add_user(request: Request, body: NewUser, owner: User = Depends(require_owner), db: Session = Depends(get_db)):
     if db.scalar(select(func.count(User.id))) >= MAX_USERS:
         raise HTTPException(status.HTTP_409_CONFLICT, f"At most {MAX_USERS} accounts.")
-    if db.scalar(select(User.id).where(func.lower(User.username) == body.username.lower())):
+    with scoped(db, None):   # usernames are unique across all businesses (they log in on the same page)
+        taken = db.scalar(select(User.id).where(or_(func.lower(User.username) == body.username.lower(),
+                                                    func.lower(User.email) == body.username.lower())))
+    if taken:
         raise HTTPException(status.HTTP_409_CONFLICT, "That username is already taken.")
     pw_hash = hash_password(body.password) if body.password else NO_PASSWORD
     u = User(username=body.username, password_hash=pw_hash, simple_mode=body.simple_mode)

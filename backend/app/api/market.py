@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.ebay_browse import EbayBrowseClient, EbayNotConfigured, ebay_configured
 from app.api.common import get_or_404
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_platform_admin
 from app.database.session import get_db
 from app.models import (
     MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence, PriceHistory, PriceKind, Product, Shop,
@@ -93,7 +93,7 @@ def add_observation(product_id: int, body: ObservationIn, db: Session = Depends(
     return _obs_out(row)
 
 
-@router.patch("/market/observations/{obs_id}")
+@router.patch("/market/observations/{obs_id}", dependencies=[Depends(require_platform_admin)])
 def set_confidence(obs_id: int, body: ConfidenceIn, db: Session = Depends(get_db)) -> dict:
     row = get_or_404(db, MarketSale, obs_id, "Observation")
     row.match_confidence = body.match_confidence
@@ -101,7 +101,7 @@ def set_confidence(obs_id: int, body: ConfidenceIn, db: Session = Depends(get_db
     return _obs_out(row)
 
 
-@router.delete("/market/observations/{obs_id}", status_code=204)
+@router.delete("/market/observations/{obs_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
 def delete_observation(obs_id: int, db: Session = Depends(get_db)):
     db.delete(get_or_404(db, MarketSale, obs_id, "Observation"))
     db.commit()

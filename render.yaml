@@ -33,6 +33,19 @@ projects:
                 sync: false
               - key: ANTHROPIC_API_KEY
                 sync: false
+              # Selling the app to other businesses (see docs/verkopen-aan-anderen.md). All optional:
+              # SIGNUP_ENABLED=true opens /aanmelden; MOLLIE_API_KEY switches on subscriptions;
+              # RESEND_API_KEY + MAIL_FROM send "wachtwoord vergeten" e-mails.
+              - key: SIGNUP_ENABLED
+                sync: false
+              - key: MOLLIE_API_KEY
+                sync: false
+              - key: RESEND_API_KEY
+                sync: false
+              - key: MAIL_FROM
+                sync: false
+              - key: SUPPORT_EMAIL
+                sync: false
         databases:
           - name: tcg-sniper-bot-db
             plan: free

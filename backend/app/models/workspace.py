@@ -1,0 +1,45 @@
+"""Workspaces: one per business (customer). Every piece of business data belongs to exactly one.
+
+Shared between all workspaces (one copy for everyone): the catalogue (sets, products, categories,
+identifiers), shops and their scan results (stock, prices, scanner log, discovered pages) and market
+prices. Everything a business enters or connects itself (purchases, stock, sales, deals, budget,
+watch lists, alerts, settings, Whatnot, team logins) carries a workspace_id and is only visible
+inside that workspace (see app/database/tenancy.py).
+"""
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, false, text
+from sqlalchemy.orm import Mapped, declared_attr, mapped_column
+
+from app.database.base import Base, TimestampMixin
+
+
+class Workspace(TimestampMixin, Base):
+    __tablename__ = "workspaces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    # The app owner's own business: never billed, may manage the shared catalogue and sees the
+    # customer overview. Exactly one workspace has this (the first one).
+    is_platform: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    # trial | basic | pro | free (free = never billed, e.g. the platform workspace or a friend)
+    plan: Mapped[str] = mapped_column(String(20), default="trial", server_default="trial", nullable=False)
+    # active | past_due | cancelled
+    status: Mapped[str] = mapped_column(String(20), default="active", server_default="active", nullable=False)
+    trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Paid access lasts until this moment (extended by every paid month; kept after cancelling).
+    paid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    billing_customer_id: Mapped[str | None] = mapped_column(String(64))
+    billing_subscription_id: Mapped[str | None] = mapped_column(String(64))
+    # AI Analyst use this month ("2026-12") and how many questions were asked in it.
+    ai_month: Mapped[str | None] = mapped_column(String(7))
+    ai_questions_used: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TenantScoped:
+    """Mixin for tables whose rows belong to one workspace."""
+
+    @declared_attr
+    def workspace_id(cls) -> Mapped[int]:
+        return mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True, nullable=False)

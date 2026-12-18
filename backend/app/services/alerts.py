@@ -8,20 +8,39 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Notification, Product
+from app.database.tenancy import current_workspace
+from app.models import Notification, Product, Workspace
 
 
 def add_alert(db: Session, *, category: str, key: str, title: str, body: str | None = None, product_id: int | None = None,
-              shop_id: int | None = None, url: str | None = None, is_demo: bool = False) -> bool:
-    if db.scalar(select(Notification.id).where(Notification.dedupe_key == key)):
+              shop_id: int | None = None, url: str | None = None, is_demo: bool = False,
+              workspace_id: int | None = None) -> bool:
+    """Store an alert for one business (default: the workspace the session is scoped to)."""
+    wid = workspace_id or current_workspace(db)
+    if wid is None:
+        raise ValueError("add_alert needs a workspace")
+    if db.scalar(select(Notification.id).where(Notification.dedupe_key == key, Notification.workspace_id == wid)):
         return False
     try:
         with db.begin_nested():
             db.add(Notification(category=category, dedupe_key=key, title=title, body=body, product_id=product_id,
-                                shop_id=shop_id, url=url, is_demo=is_demo))
+                                shop_id=shop_id, url=url, is_demo=is_demo, workspace_id=wid))
     except IntegrityError:
         return False
     return True
+
+
+def alert_everyone(db: Session, **kw) -> bool:
+    """An alert about shared shop data (e.g. a new product page): for the current business when the
+    session is scoped, otherwise for every business that currently has access."""
+    from app.services.billing import has_access
+    if current_workspace(db) is not None:
+        return add_alert(db, **kw)
+    created = False
+    for ws in db.scalars(select(Workspace)).all():
+        if has_access(ws):
+            created = add_alert(db, workspace_id=ws.id, **kw) or created
+    return created
 
 
 def release_started(db: Session, set_id: int, set_name: str, products: int, schedule_id: int, is_demo: bool) -> None:

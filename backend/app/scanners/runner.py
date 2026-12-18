@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -15,7 +15,7 @@ from app.adapters.registry import ADAPTERS, build_adapter
 from app.core.config import get_settings
 from app.models import (
     ConnectionStatus, PokemonSet, ReleaseSchedule, ScheduleStatus, MonitoringMethod, Notification, PriceHistory, PriceKind, Product, ProductWatchlist,
-    ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
+    ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus, UserSettings,
 )
 from app.scanners.http import PoliteClient
 from app.services.matching import normalize_gtin
@@ -84,9 +84,9 @@ def release_boost_active(db: Session, shop: Shop, now: datetime) -> bool:
     """True when this shop watches a product of a set that is being released right now: from
     release_boost_days_before before the release date until release_boost_days_after after it,
     or within the same window after its release schedule switched monitoring on."""
-    from app.services.bootstrap import get_or_create_settings
     cfg = get_settings()
-    manual_until = _aware(get_or_create_settings(db).release_boost_until)
+    # Release mode switched on by hand (by this business, or, for the shared scanner, by any business)
+    manual_until = _aware(db.scalar(select(func.max(UserSettings.release_boost_until))))
     if manual_until and now <= manual_until:
         return True
     today = now.date()
@@ -114,16 +114,19 @@ def effective_interval(db: Session, shop: Shop, now: datetime) -> timedelta:
 
 
 def _notify(db: Session, category: str, key: str, title: str, body: str, w: ProductWatchlist) -> bool:
-    """Insert a notification unless one with the same dedupe key exists."""
-    if db.scalar(select(Notification.id).where(Notification.dedupe_key == key)):
+    """Insert a notification for the watch list's business unless it already has this event."""
+    if db.scalar(select(Notification.id).where(Notification.dedupe_key == key,
+                                               Notification.workspace_id == w.workspace_id)):
         return False
     db.add(Notification(category=category, title=title, body=body, product_id=w.product_id, shop_id=w.shop_id,
-                        url=w.product_url, dedupe_key=key))
+                        url=w.product_url, dedupe_key=key, workspace_id=w.workspace_id))
     return True
 
 
-def _record(db: Session, w: ProductWatchlist, obs: Observation, observed_at: datetime, source: str) -> int:
-    """Store the observation; return number of new events."""
+def _record(db: Session, group: list[ProductWatchlist], obs: Observation, observed_at: datetime, source: str) -> int:
+    """Store the observation once (shop data is shared) and alert every business that watches this
+    product page. Returns the number of new events."""
+    w = group[0]
     prev = db.scalar(select(StockSnapshot).where(StockSnapshot.product_id == w.product_id,
                                                  StockSnapshot.shop_id == w.shop_id, StockSnapshot.is_demo.is_(False))
                      .order_by(StockSnapshot.observed_at.desc()).limit(1))
@@ -141,22 +144,27 @@ def _record(db: Session, w: ProductWatchlist, obs: Observation, observed_at: dat
 
     name, shop = w.product.name, w.shop.name
     price_txt = f" for €{obs.price_cents / 100:.2f}" if obs.price_cents is not None else ""
-    limit_txt = f" Shop limit: max {w.max_per_order} per order." if w.max_per_order else ""
-    events = 0
+    found = []   # (category, key, title, body without the per-business shop limit, add limit?)
     now_in = obs.stock_status == StockStatus.in_stock
     if now_in and prev is None:
-        events += _notify(db, "new_listing", f"new_listing:{w.product_id}:{w.shop_id}",
-                          f"In stock: {name} at {shop}", f"First check found it in stock{price_txt}.{limit_txt}", w)
+        found.append(("new_listing", f"new_listing:{w.product_id}:{w.shop_id}", f"In stock: {name} at {shop}",
+                      f"First check found it in stock{price_txt}.", True))
     elif now_in and prev.stock_status != StockStatus.in_stock:
-        events += _notify(db, "restock", f"restock:{w.product_id}:{w.shop_id}:{snap.id}",
-                          f"Restock: {name} at {shop}", f"Back in stock{price_txt} (was {prev.stock_status.value}).{limit_txt}", w)
+        found.append(("restock", f"restock:{w.product_id}:{w.shop_id}:{snap.id}", f"Restock: {name} at {shop}",
+                      f"Back in stock{price_txt} (was {prev.stock_status.value}).", True))
     if obs.stock_status == StockStatus.preorder and (prev is None or prev.stock_status != StockStatus.preorder):
-        events += _notify(db, "restock", f"preorder:{w.product_id}:{w.shop_id}:{snap.id}",
-                          f"Pre-order open: {name} at {shop}", f"Can be pre-ordered now{price_txt}.{limit_txt}", w)
+        found.append(("restock", f"preorder:{w.product_id}:{w.shop_id}:{snap.id}", f"Pre-order open: {name} at {shop}",
+                      f"Can be pre-ordered now{price_txt}.", True))
     if obs.price_cents is not None and last_price is not None and obs.price_cents < last_price:
-        events += _notify(db, "price_drop", f"price_drop:{w.product_id}:{w.shop_id}:{snap.id}",
-                          f"Price drop: {name} at {shop}",
-                          f"€{last_price / 100:.2f} → €{obs.price_cents / 100:.2f}.", w)
+        found.append(("price_drop", f"price_drop:{w.product_id}:{w.shop_id}:{snap.id}", f"Price drop: {name} at {shop}",
+                      f"€{last_price / 100:.2f} → €{obs.price_cents / 100:.2f}.", False))
+    events = 0
+    for category, key, title, body, with_limit in found:
+        new = 0
+        for watch in group:
+            limit_txt = f" Shop limit: max {watch.max_per_order} per order." if with_limit and watch.max_per_order else ""
+            new += _notify(db, category, key, title, body + limit_txt, watch)
+        events += 1 if new else 0
     return events
 
 
@@ -168,7 +176,12 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
         return summary
     adapter = build_adapter(shop.adapter_key, client)
     errors: list[str] = []
-    for w in scan_targets(db, shop.id):
+    # One check per product page, however many businesses watch it.
+    groups: dict[tuple[int, str], list[ProductWatchlist]] = {}
+    for watch in scan_targets(db, shop.id):
+        groups.setdefault((watch.product_id, watch.product_url), []).append(watch)
+    for group in groups.values():
+        w = group[0]
         summary.checked += 1
         started = now_fn()
         t0 = time.monotonic()
@@ -180,7 +193,7 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
                 raise AdapterError(f"EAN on page ({obs.gtin}) differs from the product's EAN. Check the product link.",
                                    retryable=False, http_status=obs.http_status)
             observed_at = now_fn()
-            summary.events += _record(db, w, obs, observed_at, source=shop.adapter_key)
+            summary.events += _record(db, group, obs, observed_at, source=shop.adapter_key)
             db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, started_at=started, finished_at=observed_at,
                               result=ScanResult.success, http_status=obs.http_status,
                               duration_ms=int((time.monotonic() - t0) * 1000),

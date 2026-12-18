@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.common import conflict, get_or_404
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_platform_admin
 from app.database.session import get_db
 from app.models import PokemonSet, Product
 from app.schemas.catalog import SetIn, SetOut
@@ -49,7 +49,7 @@ def create_set(body: SetIn, db: Session = Depends(get_db)):
     return _out(db, s)
 
 
-@router.put("/{set_id}", response_model=SetOut)
+@router.put("/{set_id}", response_model=SetOut, dependencies=[Depends(require_platform_admin)])
 def update_set(set_id: int, body: SetIn, db: Session = Depends(get_db)):
     s = get_or_404(db, PokemonSet, set_id, "Set")
     _check_unique(db, body, exclude_id=s.id)
@@ -60,7 +60,7 @@ def update_set(set_id: int, body: SetIn, db: Session = Depends(get_db)):
     return _out(db, s)
 
 
-@router.delete("/{set_id}", status_code=204)
+@router.delete("/{set_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
 def delete_set(set_id: int, db: Session = Depends(get_db)):
     s = get_or_404(db, PokemonSet, set_id, "Set")
     if db.scalar(select(func.count(Product.id)).where(Product.set_id == s.id)):

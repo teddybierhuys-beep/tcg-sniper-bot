@@ -5,7 +5,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.common import conflict, get_or_404
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_platform_admin
 from app.database.session import get_db
 from app.models import (
     PokemonSet, PriceHistory, PriceKind, Product, ProductCategory, ProductIdentifier, ProductWatchlist,
@@ -115,7 +115,7 @@ def list_categories(db: Session = Depends(get_db)):
     return db.scalars(select(ProductCategory).order_by(ProductCategory.is_builtin.desc(), ProductCategory.name)).all()
 
 
-@router.post("/categories", response_model=CategoryOut, status_code=201)
+@router.post("/categories", response_model=CategoryOut, status_code=201, dependencies=[Depends(require_platform_admin)])
 def create_category(body: CategoryIn, db: Session = Depends(get_db)):
     if db.scalar(select(ProductCategory).where(func.lower(ProductCategory.name) == body.name.lower())):
         raise conflict("This product type already exists")
@@ -125,7 +125,7 @@ def create_category(body: CategoryIn, db: Session = Depends(get_db)):
     return c
 
 
-@router.delete("/categories/{category_id}", status_code=204)
+@router.delete("/categories/{category_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
 def delete_category(category_id: int, db: Session = Depends(get_db)):
     c = get_or_404(db, ProductCategory, category_id, "Category")
     if c.is_builtin:
@@ -180,7 +180,7 @@ def create_product(body: ProductIn, db: Session = Depends(get_db)):
     return _out(db, _load(db, p.id))
 
 
-@router.put("/products/{product_id}", response_model=ProductOut)
+@router.put("/products/{product_id}", response_model=ProductOut, dependencies=[Depends(require_platform_admin)])
 def update_product(product_id: int, body: ProductIn, db: Session = Depends(get_db)):
     p = _load(db, product_id)
     _apply(db, p, body)
@@ -188,7 +188,7 @@ def update_product(product_id: int, body: ProductIn, db: Session = Depends(get_d
     return _out(db, _load(db, p.id))
 
 
-@router.patch("/products/{product_id}", response_model=ProductOut)
+@router.patch("/products/{product_id}", response_model=ProductOut, dependencies=[Depends(require_platform_admin)])
 def patch_product(product_id: int, body: ProductPatch, db: Session = Depends(get_db)):
     p = _load(db, product_id)
     for k, v in body.model_dump(exclude_unset=True).items():
@@ -199,7 +199,7 @@ def patch_product(product_id: int, body: ProductPatch, db: Session = Depends(get
     return _out(db, _load(db, p.id))
 
 
-@router.delete("/products/{product_id}", status_code=204)
+@router.delete("/products/{product_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
 def delete_product(product_id: int, db: Session = Depends(get_db)):
     p = get_or_404(db, Product, product_id, "Product")
     history = db.scalar(select(func.count(StockSnapshot.id)).where(StockSnapshot.product_id == p.id)) or \
@@ -233,7 +233,7 @@ def add_identifier(product_id: int, body: IdentifierIn, db: Session = Depends(ge
     return ident
 
 
-@router.delete("/products/{product_id}/identifiers/{identifier_id}", status_code=204)
+@router.delete("/products/{product_id}/identifiers/{identifier_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
 def delete_identifier(product_id: int, identifier_id: int, db: Session = Depends(get_db)):
     ident = get_or_404(db, ProductIdentifier, identifier_id, "Identifier")
     if ident.product_id != product_id:

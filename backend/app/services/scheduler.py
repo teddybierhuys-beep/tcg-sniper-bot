@@ -4,12 +4,31 @@ import logging
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.database.session import SessionLocal
+from app.database.tenancy import scoped
 from app.scanners.http import PoliteClient
 from app.scanners.runner import scan_due_shops, scan_lock
 from app.services.releases import activate_due
 
 log = logging.getLogger(__name__)
 scheduler = BackgroundScheduler(timezone="UTC")
+
+
+def _for_each_workspace(db, job, only: set[int] | None = None) -> None:
+    """Run job(db) once per business, with the session scoped to that business. One business's
+    failure never stops the others."""
+    from sqlalchemy import select
+
+    from app.models import Workspace
+    from app.services.billing import has_access
+    for ws in db.scalars(select(Workspace).order_by(Workspace.id)).all():
+        if (only is not None and ws.id not in only) or not has_access(ws):
+            continue
+        try:
+            with scoped(db, ws.id):
+                job(db)
+        except Exception:
+            db.rollback()
+            log.exception("Job %s failed for workspace %s", getattr(job, "__name__", job), ws.id)
 
 
 def _release_activation_job() -> None:
@@ -45,7 +64,7 @@ def _telegram_job() -> None:
     from app.services.telegram import deliver_pending
     try:
         with SessionLocal() as db:
-            deliver_pending(db, get_or_create_settings(db))
+            _for_each_workspace(db, lambda d: deliver_pending(d, get_or_create_settings(d)))
     except Exception:
         log.exception("Telegram job failed")
 
@@ -54,18 +73,24 @@ def _opportunity_job() -> None:
     from app.services.alerts import check_opportunities
     try:
         with SessionLocal() as db:
-            check_opportunities(db)
+            _for_each_workspace(db, check_opportunities)
     except Exception:
         log.exception("Opportunity alert job failed")
 
 
 def _whatnot_job() -> None:
+    from sqlalchemy import select
+
+    from app.models import WhatnotConnection
     from app.services.whatnot_sync import run_sync
+
+    def one(db):
+        result = run_sync(db)
+        if result and result.get("error"):
+            log.warning("Whatnot sync: %s", result["error"])
     try:
         with SessionLocal() as db:
-            result = run_sync(db)
-            if result and result.get("error"):
-                log.warning("Whatnot sync: %s", result["error"])
+            _for_each_workspace(db, one, only=set(db.scalars(select(WhatnotConnection.workspace_id))))
     except Exception:
         log.exception("Whatnot sync job failed")
 

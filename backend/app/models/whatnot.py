@@ -8,10 +8,11 @@ from datetime import datetime
 from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.models.workspace import TenantScoped
 from app.database.base import Base, TimestampMixin
 
 
-class WhatnotConnection(TimestampMixin, Base):
+class WhatnotConnection(TenantScoped, TimestampMixin, Base):
     """The one Whatnot account connected to this app (shared by all logins, like the rest of the data)."""
 
     __tablename__ = "whatnot_connections"
@@ -24,21 +25,22 @@ class WhatnotConnection(TimestampMixin, Base):
     last_error: Mapped[str | None] = mapped_column(Text)
 
 
-class WhatnotLink(Base):
+class WhatnotLink(TenantScoped, Base):
     """Which app product a Whatnot product (or, without a product id, a Whatnot title) is."""
 
     __tablename__ = "whatnot_links"
+    __table_args__ = (UniqueConstraint("workspace_id", "key", name="uq_whatnot_links_key"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    key: Mapped[str] = mapped_column(String(300), nullable=False, unique=True)   # "p:<whatnot product id>" or "t:<title>"
+    key: Mapped[str] = mapped_column(String(300), nullable=False)   # "p:<whatnot product id>" or "t:<title>"
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
 
 
-class WhatnotListing(Base):
+class WhatnotListing(TenantScoped, Base):
     """One variant of a product in the seller's Whatnot inventory, as last read."""
 
     __tablename__ = "whatnot_listings"
-    __table_args__ = (UniqueConstraint("whatnot_product_id", "whatnot_variant_id", name="uq_whatnot_listings_variant"),)
+    __table_args__ = (UniqueConstraint("workspace_id", "whatnot_product_id", "whatnot_variant_id", name="uq_whatnot_listings_variant"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     whatnot_product_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
@@ -63,13 +65,14 @@ class WhatnotItemState(str, enum.Enum):
     other_currency = "other_currency"
 
 
-class WhatnotOrderItem(Base):
+class WhatnotOrderItem(TenantScoped, Base):
     """One sold item from a Whatnot order."""
 
     __tablename__ = "whatnot_order_items"
+    __table_args__ = (UniqueConstraint("workspace_id", "whatnot_item_id", name="uq_whatnot_order_items_whatnot_item_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    whatnot_item_id: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
+    whatnot_item_id: Mapped[str] = mapped_column(String(32), nullable=False)
     whatnot_order_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     whatnot_product_id: Mapped[str | None] = mapped_column(String(32), index=True)
     order_status: Mapped[str] = mapped_column(String(30), nullable=False)
