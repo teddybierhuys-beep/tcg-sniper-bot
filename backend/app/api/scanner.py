@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.registry import ADAPTERS, list_adapters
 from app.api.common import get_or_404
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_platform_admin
 from app.core.config import get_settings
 from app.database.session import get_db
 from app.models import (
@@ -56,7 +56,7 @@ def scanner_status(db: Session = Depends(get_db)) -> dict:
     }
 
 
-@router.put("/scanner/shops/{shop_id}")
+@router.put("/scanner/shops/{shop_id}", dependencies=[Depends(require_platform_admin)])
 def update_scanner_settings(shop_id: int, body: ScannerSettingsIn, db: Session = Depends(get_db)) -> dict:
     s = get_or_404(db, Shop, shop_id, "Shop")
     cfg = get_settings()
@@ -80,7 +80,7 @@ def update_scanner_settings(shop_id: int, body: ScannerSettingsIn, db: Session =
     return _shop_status(db, s)
 
 
-@router.post("/scanner/shops/{shop_id}/pause")
+@router.post("/scanner/shops/{shop_id}/pause", dependencies=[Depends(require_platform_admin)])
 def pause_shop(shop_id: int, db: Session = Depends(get_db)) -> dict:
     s = get_or_404(db, Shop, shop_id, "Shop")
     if s.connection_status == ConnectionStatus.unsupported:
@@ -90,7 +90,7 @@ def pause_shop(shop_id: int, db: Session = Depends(get_db)) -> dict:
     return _shop_status(db, s)
 
 
-@router.post("/scanner/shops/{shop_id}/resume")
+@router.post("/scanner/shops/{shop_id}/resume", dependencies=[Depends(require_platform_admin)])
 def resume_shop(shop_id: int, db: Session = Depends(get_db)) -> dict:
     """Resume after a pause or error. Starts a fresh failure count; scans at the next tick."""
     s = get_or_404(db, Shop, shop_id, "Shop")

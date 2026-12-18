@@ -13,6 +13,7 @@ from app.api.common import get_or_404
 from app.api.deps import get_current_user
 from app.core.security import encrypt_secret
 from app.database.session import SessionLocal, get_db
+from app.database.tenancy import set_workspace
 from app.models import Product, User, WhatnotConnection, WhatnotItemState, WhatnotLink, WhatnotListing, WhatnotOrderItem
 from app.services import whatnot_sync as ws
 
@@ -23,8 +24,9 @@ def _iso(dt):
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat() if dt else None
 
 
-def _sync_in_background() -> None:
+def _sync_in_background(workspace_id: int) -> None:
     with SessionLocal() as db:
+        set_workspace(db, workspace_id)
         ws.run_sync(db)
 
 
@@ -96,7 +98,7 @@ def connect(body: ConnectIn, background: BackgroundTasks, user: User = Depends(g
     conn.token_encrypted, conn.token_hint = encrypt_secret(token), token[-4:]
     conn.connected_by_user_id, conn.last_error = user.id, None
     db.commit()
-    background.add_task(_sync_in_background)   # the first fetch can take a while
+    background.add_task(_sync_in_background, user.workspace_id)   # the first fetch can take a while
     return {"connected": True, "token_hint": conn.token_hint}
 
 
@@ -109,13 +111,13 @@ def disconnect(db: Session = Depends(get_db)):
         db.commit()
 
 
-@router.post("/sync", dependencies=[Depends(get_current_user)])
-def sync_now(background: BackgroundTasks, db: Session = Depends(get_db)):
+@router.post("/sync")
+def sync_now(background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if ws.connection(db) is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Whatnot is nog niet gekoppeld.")
     if ws.sync_lock.locked():
         return {"started": False, "syncing": True}
-    background.add_task(_sync_in_background)
+    background.add_task(_sync_in_background, user.workspace_id)
     return {"started": True, "syncing": True}
 
 

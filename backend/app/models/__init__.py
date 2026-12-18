@@ -1,4 +1,5 @@
 """Import every model so Alembic and the app see the full schema."""
+from app.models.workspace import TenantScoped, Workspace  # noqa: F401
 from app.models.catalog import PokemonSet, Product, ProductCategory, ProductIdentifier, SetStatus  # noqa: F401
 from app.models.monitoring import (  # noqa: F401
     DiscoveredPage, Notification, PriceHistory, PriceKind, ScannerLog, ScanResult, StockSnapshot, StockStatus,
@@ -16,3 +17,4 @@ from app.models.inventory import DealDecision, DealRecord, SaleRecord  # noqa: F
 from app.models.whatnot import (  # noqa: F401
     WhatnotConnection, WhatnotItemState, WhatnotLink, WhatnotListing, WhatnotOrderItem,
 )
+from app.models.platforms import SalesPlatform  # noqa: F401

@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.models.workspace import TenantScoped
 from app.database.base import Base, utcnow
 
 
@@ -78,11 +79,12 @@ class ScannerLog(Base):
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
 
-class Notification(Base):
+class Notification(TenantScoped, Base):
     """A detected event (restock, price drop, ...). dedupe_key makes sure the same event is
     only ever stored, and therefore sent, once. Delivery (Telegram) is added in Phase 7."""
 
     __tablename__ = "notifications"
+    __table_args__ = (UniqueConstraint("workspace_id", "dedupe_key", name="uq_notifications_dedupe_key"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     category: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
@@ -91,7 +93,7 @@ class Notification(Base):
     product_id: Mapped[int | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
     shop_id: Mapped[int | None] = mapped_column(ForeignKey("shops.id", ondelete="SET NULL"))
     url: Mapped[str | None] = mapped_column(String(500))
-    dedupe_key: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    dedupe_key: Mapped[str] = mapped_column(String(200), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

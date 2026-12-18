@@ -1,20 +1,26 @@
 import hmac
 import logging
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import _as_aware, get_current_user
+from app.api.deps import _as_aware, get_current_user, user_from_cookie
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.core.security import hash_password, hash_token, new_session_token, verify_password
 from app.database.session import get_db
-from app.models import LoginLink, User, UserSession
+from app.database.tenancy import scoped
+from app.models import LoginLink, User, UserSession, Workspace
 from app.schemas.auth import (
-    AuthStatus, ChangePasswordRequest, Credentials, LoginRequest, OwnerResetRequest, UseLinkRequest,
+    AuthStatus, ChangePasswordRequest, Credentials, ForgotPasswordRequest, LoginRequest, OwnerResetRequest,
+    SignupRequest, UseLinkRequest,
 )
+from app.services import mail
+from app.services.billing import has_access
+from app.services.platforms import ensure_platforms
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 log = logging.getLogger(__name__)
@@ -61,22 +67,39 @@ def _valid_link(db: Session, token: str) -> LoginLink:
 @router.get("/status", response_model=AuthStatus)
 def auth_status(request: Request, db: Session = Depends(get_db)) -> AuthStatus:
     setup_required = db.scalar(select(func.count(User.id))) == 0
+    signup = get_settings().signup_enabled and not setup_required
     try:
-        user = get_current_user(request, db)
-        return AuthStatus(setup_required=setup_required, authenticated=True, username=user.username,
-                          is_owner=user.is_owner, simple_mode=user.simple_mode)
+        user = user_from_cookie(request, db)
     except HTTPException:
-        return AuthStatus(setup_required=setup_required, authenticated=False)
+        return AuthStatus(setup_required=setup_required, authenticated=False, signup_enabled=signup)
+    return AuthStatus(setup_required=setup_required, authenticated=True, username=user.username,
+                      is_owner=user.is_owner, simple_mode=user.simple_mode, workspace_name=user.workspace.name,
+                      is_platform_admin=user.workspace.is_platform, has_access=has_access(user.workspace),
+                      signup_enabled=signup)
+
+
+def _new_workspace(db: Session, name: str, *, platform: bool = False) -> Workspace:
+    now = datetime.now(timezone.utc)
+    ws = Workspace(name=name, is_platform=platform, plan="free" if platform else "trial",
+                   trial_ends_at=None if platform else now + timedelta(days=get_settings().trial_days),
+                   terms_accepted_at=None if platform else now)
+    db.add(ws)
+    db.flush()
+    with scoped(db, ws.id):
+        ensure_platforms(db)
+    return ws
 
 
 @router.post("/setup", status_code=201)
 @limiter.limit("5/minute")
 def setup(request: Request, body: Credentials, response: Response, db: Session = Depends(get_db)) -> dict:
-    """Create the first (owner) account. Only possible while no account exists.
-    More accounts are added by the owner on the Team page."""
+    """Create the very first (owner) account: the app owner's own business. Only possible while no
+    account exists. More logins are added by the owner on the Team page."""
     if db.scalar(select(func.count(User.id))) > 0:
         raise HTTPException(status.HTTP_409_CONFLICT, "An account already exists")
-    user = User(username=body.username, password_hash=hash_password(body.password), is_owner=True)
+    ws = db.scalar(select(Workspace).where(Workspace.is_platform.is_(True)).order_by(Workspace.id)) \
+        or _new_workspace(db, "Mijn bedrijf", platform=True)
+    user = User(username=body.username, password_hash=hash_password(body.password), is_owner=True, workspace_id=ws.id)
     db.add(user)
     db.commit()
     log.info("Account created for %s", user.username)
@@ -84,10 +107,54 @@ def setup(request: Request, body: Credentials, response: Response, db: Session =
     return {"username": user.username}
 
 
+@router.post("/signup", status_code=201)
+@limiter.limit("3/minute")
+def signup(request: Request, body: SignupRequest, response: Response, db: Session = Depends(get_db)) -> dict:
+    """A new business creates its own account (own, separate workspace) and starts a free trial."""
+    if not get_settings().signup_enabled or db.scalar(select(func.count(User.id))) == 0:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Aanmelden is op dit moment niet mogelijk.")
+    if not body.accept_terms:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "Ga akkoord met de voorwaarden en de privacyverklaring om verder te gaan.")
+    email = body.email.strip().lower()
+    if db.scalar(select(User.id).where(or_(func.lower(User.email) == email, func.lower(User.username) == email))):
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Er bestaat al een account met dit e-mailadres. Log in of gebruik 'Wachtwoord vergeten'.")
+    username = email if len(email) <= 64 else f"{email.split('@')[0][:50]}-{secrets.token_hex(3)}"
+    ws = _new_workspace(db, body.business_name.strip())
+    user = User(username=username, email=email, password_hash=hash_password(body.password), is_owner=True,
+                simple_mode=True, workspace_id=ws.id)
+    db.add(user)
+    db.commit()
+    log.info("New business signed up (workspace %s)", ws.id)
+    _start_session(db, user, response)
+    return {"username": user.username, "workspace": ws.name}
+
+
+@router.post("/forgot")
+@limiter.limit("3/minute")
+def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session = Depends(get_db)) -> dict:
+    """E-mail a one-time link to choose a new password. Always gives the same answer, so nobody can
+    find out which e-mail addresses have an account."""
+    answer = {"ok": True, "email_enabled": mail.configured()}
+    if not mail.configured():
+        return answer
+    user = db.scalar(select(User).where(func.lower(User.email) == body.email.strip().lower()))
+    if user is None:
+        return answer
+    token, expires = create_login_link(db, user)
+    link = f"{get_settings().frontend_origin.rstrip('/')}/welkom#{token}"
+    mail.send(user.email, "Nieuw wachtwoord kiezen",
+              f"Hallo,\n\nVia deze link kies je een nieuw wachtwoord (geldig tot {expires:%d-%m-%Y %H:%M} UTC):\n"
+              f"{link}\n\nHeb je dit niet aangevraagd? Dan kun je deze e-mail negeren.\n")
+    return answer
+
+
 @router.post("/login")
 @limiter.limit(get_settings().login_rate_limit)
 def login(request: Request, body: LoginRequest, response: Response, db: Session = Depends(get_db)) -> dict:
-    user = db.scalar(select(User).where(func.lower(User.username) == body.username.strip().lower()))
+    name = body.username.strip().lower()
+    user = db.scalar(select(User).where(or_(func.lower(User.username) == name, func.lower(User.email) == name)))
     if user is None or not verify_password(body.password, user.password_hash):
         log.warning("Failed login attempt")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")
@@ -153,7 +220,8 @@ def owner_reset(request: Request, body: OwnerResetRequest, response: Response, d
     if not hmac.compare_digest(body.code.encode("utf-8"), code.encode("utf-8")):
         log.warning("Failed owner reset attempt")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Die herstelcode klopt niet.")
-    owner = db.scalar(select(User).where(User.is_owner.is_(True)).order_by(User.id))
+    owner = db.scalar(select(User).join(Workspace, Workspace.id == User.workspace_id)
+                      .where(User.is_owner.is_(True), Workspace.is_platform.is_(True)).order_by(User.id))
     if owner is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Er is nog geen eigenaarsaccount.")
     owner.password_hash = hash_password(body.new_password)

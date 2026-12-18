@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.common import get_or_404
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_platform_admin
 from app.core.config import get_settings
 from app.database.session import get_db
 from app.models import (
@@ -230,7 +230,7 @@ class IntertoysSetupIn(BaseModel):
     terms_checked: bool = False   # "I read Intertoys' terms and they allow this"
 
 
-@router.post("/intertoys/setup", dependencies=[Depends(get_current_user)])
+@router.post("/intertoys/setup", dependencies=[Depends(require_platform_admin)])
 def setup_intertoys(body: IntertoysSetupIn, db: Session = Depends(get_db)):
     """Create or update the Intertoys shop for fast automatic checks. Automatic reading only
     starts once the person confirms they checked Intertoys' terms."""

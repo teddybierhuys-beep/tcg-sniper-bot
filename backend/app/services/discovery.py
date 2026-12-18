@@ -18,7 +18,7 @@ from app.adapters.base import AdapterError
 from app.core.config import get_settings
 from app.models import ConnectionStatus, DiscoveredPage, Shop
 from app.scanners.http import PoliteClient
-from app.services.alerts import add_alert
+from app.services.alerts import alert_everyone
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +78,7 @@ def discover_shop(db: Session, shop: Shop, client: PoliteClient) -> int:
     for url in new:
         db.add(DiscoveredPage(shop_id=shop.id, url=url))
         if not first_run and alerts < MAX_ALERTS_PER_RUN:
-            alerts += add_alert(db, category="new_page", key=f"new_page:{shop.id}:{url}"[:200], shop_id=shop.id, url=url,
+            alerts += alert_everyone(db, category="new_page", key=f"new_page:{shop.id}:{url}"[:200], shop_id=shop.id, url=url,
                                 title=f"New page at {shop.name}: {page_name(url)}",
                                 body="This Pokémon product page just appeared. Stock is not known yet: "
                                      "open it, and add it to your watch list to get stock alerts.")

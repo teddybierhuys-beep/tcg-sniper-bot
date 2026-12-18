@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Crosshair } from "lucide-react";
@@ -56,7 +57,7 @@ export default function LoginPage() {
             <p className="text-sm text-zinc-500">
               {setup ? "Welkom! Maak je account. Dit doe je maar één keer." : "Log in om verder te gaan."}
             </p>
-            <Input label="Gebruikersnaam" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
+            <Input label={setup ? "Gebruikersnaam" : "Gebruikersnaam of e-mailadres"} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
             <Input label="Wachtwoord" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
               autoComplete={setup ? "new-password" : "current-password"} minLength={setup ? 10 : undefined} required />
             {setup && (
@@ -70,6 +71,11 @@ export default function LoginPage() {
               {busy ? "Even wachten…" : setup ? "Account maken" : "Inloggen"}
             </Button>
             {!setup && <ForgotPassword />}
+            {!setup && status.signup_enabled && (
+              <p className="border-t border-zinc-200 pt-4 text-center text-sm dark:border-zinc-800">
+                Nog geen account? <Link href="/aanmelden" className="text-blue-600 hover:underline dark:text-blue-400">Probeer het 14 dagen gratis</Link>
+              </p>
+            )}
           </>
         )}
       </form>
@@ -77,11 +83,14 @@ export default function LoginPage() {
   );
 }
 
-/** Forgotten password. Others ask the owner for a new link; the owner uses a recovery code
- *  that they set themselves in the hosting dashboard (OWNER_RESET_CODE). */
+/** Forgotten password. Accounts with an e-mail address get a link by e-mail; others ask their
+ *  owner for a new link; the app owner can also use a recovery code set in the hosting dashboard
+ *  (OWNER_RESET_CODE). */
 function ForgotPassword() {
   const { refresh } = useAuth();
   const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [mailInfo, setMailInfo] = useState<string | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [code, setCode] = useState("");
   const [pw, setPw] = useState("");
@@ -94,6 +103,21 @@ function ForgotPassword() {
       setEnabled((await api<{ enabled: boolean }>("/api/auth/owner-reset")).enabled);
     } catch {
       setEnabled(false);
+    }
+  }
+
+  async function sendMail() {
+    setError(null);
+    setBusy(true);
+    try {
+      const r = await api<{ email_enabled: boolean }>("/api/auth/forgot", { method: "POST", body: JSON.stringify({ email }) });
+      setMailInfo(r.email_enabled
+        ? "Als er een account bij dit e-mailadres hoort, staat er binnen een paar minuten een link in je mailbox. Kijk ook bij spam."
+        : "E-mail versturen staat nog niet aan. Vraag de eigenaar van je account om een nieuwe inloglink.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Er ging iets mis");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -115,6 +139,10 @@ function ForgotPassword() {
   }
   return (
     <div className="space-y-3 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
+      <p className="text-zinc-600 dark:text-zinc-400"><b>Account met e-mailadres?</b> Vul het in, dan sturen we een link om een nieuw wachtwoord te kiezen.</p>
+      <Input label="E-mailadres" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+      <Button type="button" variant="secondary" disabled={busy || !email.includes("@")} onClick={() => void sendMail()} className="w-full">Stuur link</Button>
+      {mailInfo && <Alert kind="success">{mailInfo}</Alert>}
       <p className="text-zinc-600 dark:text-zinc-400">
         <b>Geen eigenaar?</b> Vraag de eigenaar om een nieuwe inloglink (Team &amp; logins). Daarmee kies je zelf een nieuw wachtwoord.
       </p>

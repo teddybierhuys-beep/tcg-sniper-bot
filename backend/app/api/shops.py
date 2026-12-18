@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.common import conflict, get_or_404
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_platform_admin
 from app.database.session import get_db
 from app.models import ConnectionStatus, ProductWatchlist, Shop, ShopRestriction, StockSnapshot
 from app.schemas.catalog import RestrictionIn, RestrictionOut, ShopIn, ShopOut
@@ -37,12 +37,12 @@ def list_shops(db: Session = Depends(get_db)):
     return [_out(db, s) for s in shops]
 
 
-@router.post("/known")
+@router.post("/known", dependencies=[Depends(require_platform_admin)])
 def add_known(db: Session = Depends(get_db)) -> dict:
     return {"added": add_known_shops(db)}
 
 
-@router.post("", response_model=ShopOut, status_code=201)
+@router.post("", response_model=ShopOut, status_code=201, dependencies=[Depends(require_platform_admin)])
 def create_shop(body: ShopIn, db: Session = Depends(get_db)):
     _check_unique(db, body.name)
     _check_status(body)
@@ -52,7 +52,7 @@ def create_shop(body: ShopIn, db: Session = Depends(get_db)):
     return _out(db, s)
 
 
-@router.put("/{shop_id}", response_model=ShopOut)
+@router.put("/{shop_id}", response_model=ShopOut, dependencies=[Depends(require_platform_admin)])
 def update_shop(shop_id: int, body: ShopIn, db: Session = Depends(get_db)):
     s = get_or_404(db, Shop, shop_id, "Shop")
     _check_unique(db, body.name, s.id)
@@ -63,7 +63,7 @@ def update_shop(shop_id: int, body: ShopIn, db: Session = Depends(get_db)):
     return _out(db, s)
 
 
-@router.delete("/{shop_id}", status_code=204)
+@router.delete("/{shop_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
 def delete_shop(shop_id: int, db: Session = Depends(get_db)):
     s = get_or_404(db, Shop, shop_id, "Shop")
     if db.scalar(select(func.count(StockSnapshot.id)).where(StockSnapshot.shop_id == s.id)):
@@ -73,7 +73,7 @@ def delete_shop(shop_id: int, db: Session = Depends(get_db)):
     return Response(status_code=204)
 
 
-@router.post("/{shop_id}/restrictions", response_model=RestrictionOut, status_code=201)
+@router.post("/{shop_id}/restrictions", response_model=RestrictionOut, status_code=201, dependencies=[Depends(require_platform_admin)])
 def add_restriction(shop_id: int, body: RestrictionIn, db: Session = Depends(get_db)):
     get_or_404(db, Shop, shop_id, "Shop")
     data = body.model_dump()
@@ -84,7 +84,7 @@ def add_restriction(shop_id: int, body: RestrictionIn, db: Session = Depends(get
     return r
 
 
-@router.delete("/{shop_id}/restrictions/{restriction_id}", status_code=204)
+@router.delete("/{shop_id}/restrictions/{restriction_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
 def delete_restriction(shop_id: int, restriction_id: int, db: Session = Depends(get_db)):
     r = get_or_404(db, ShopRestriction, restriction_id, "Restriction")
     if r.shop_id != shop_id:

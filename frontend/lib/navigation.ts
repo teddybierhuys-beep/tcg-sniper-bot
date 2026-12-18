@@ -1,9 +1,13 @@
 import {
   LayoutDashboard, Settings, Layers, Package, Store, Activity, CalendarDays, LineChart, History,
-  Calculator, Radar, ShoppingCart, Network, Building2, Boxes, Wallet, ScrollText, Bot, Zap, Users, type LucideIcon,
+  Calculator, Radar, ShoppingCart, Network, Building2, Boxes, Wallet, ScrollText, Bot, Zap, Users, Percent, CreditCard,
+  ShieldCheck, type LucideIcon,
 } from "lucide-react";
 
-export type NavItem = { label: string; href: string; icon: LucideIcon; built: boolean; phase: number };
+// adminOnly: only for the app owner's own business; customerOnly: only for businesses that pay.
+export type NavItem = {
+  label: string; href: string; icon: LucideIcon; built: boolean; phase: number; adminOnly?: boolean; customerOnly?: boolean;
+};
 
 // Pages appear as links only once they are built. The rest are listed as "coming".
 export const NAV_ITEMS: NavItem[] = [
@@ -25,7 +29,10 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Budget Manager", href: "/budget", icon: Wallet, built: true, phase: 6 },
   { label: "Deal History", href: "/deals", icon: ScrollText, built: true, phase: 6 },
   { label: "AI Analyst", href: "/analyst", icon: Bot, built: true, phase: 7 },
+  { label: "Verkoopplatformen", href: "/platformen", icon: Percent, built: true, phase: 10 },
   { label: "Team & logins", href: "/team", icon: Users, built: true, phase: 9 },
+  { label: "Abonnement", href: "/abonnement", icon: CreditCard, built: true, phase: 10, customerOnly: true },
+  { label: "Klanten (beheer)", href: "/beheer", icon: ShieldCheck, built: true, phase: 10, adminOnly: true },
   { label: "Settings", href: "/settings", icon: Settings, built: true, phase: 1 },
 ];
 
@@ -33,5 +40,8 @@ export const NAV_ITEMS: NavItem[] = [
 export const SIMPLE_NAV: NavItem[] = [
   { label: "Start", href: "/simple", icon: Zap, built: true, phase: 9 },
   { label: "Voorraad", href: "/inventory", icon: Boxes, built: true, phase: 6 },
+  { label: "Waar verkopen?", href: "/platformen", icon: Percent, built: true, phase: 10 },
   { label: "Mijn account", href: "/team", icon: Users, built: true, phase: 9 },
+  { label: "Abonnement", href: "/abonnement", icon: CreditCard, built: true, phase: 10, customerOnly: true },
+  { label: "Klanten (beheer)", href: "/beheer", icon: ShieldCheck, built: true, phase: 10, adminOnly: true },
 ];

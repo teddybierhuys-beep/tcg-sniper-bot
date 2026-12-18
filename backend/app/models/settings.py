@@ -1,15 +1,17 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Integer, Numeric, String, Text, false, text
+from sqlalchemy import UniqueConstraint, JSON, Boolean, DateTime, Integer, Numeric, String, Text, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.models.workspace import TenantScoped
 from app.database.base import Base, TimestampMixin
 
 
-class UserSettings(TimestampMixin, Base):
-    """App-wide preferences. There is exactly one row (id = 1)."""
+class UserSettings(TenantScoped, TimestampMixin, Base):
+    """A business's preferences: exactly one row per workspace."""
 
     __tablename__ = "user_settings"
+    __table_args__ = (UniqueConstraint("workspace_id", name="uq_user_settings_workspace_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     currency: Mapped[str] = mapped_column(String(3), default="EUR", nullable=False)

@@ -50,6 +50,26 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     analyst_model: str = "claude-opus-5-5"
 
+    # --- Selling the app to other businesses ---
+    # Anyone may create their own business account on /aanmelden. Off by default: switch on when
+    # the terms, privacy statement and prices are final.
+    signup_enabled: bool = False
+    trial_days: int = 14
+    # Subscriptions through Mollie (https://www.mollie.com). Without a key, billing is off and
+    # every business can use everything (handy while testing with friends).
+    mollie_api_key: str = ""
+    mollie_api_base: str = "https://api.mollie.com/v2"
+    price_basic_cents: int = 1500
+    price_pro_cents: int = 3000
+    # AI Analyst questions per month per plan (-1 = unlimited). The platform workspace is unlimited.
+    ai_limit_trial: int = 10
+    ai_limit_basic: int = 0
+    ai_limit_pro: int = 100
+    # E-mail (password reset) through Resend (https://resend.com). Without a key, no e-mails are sent.
+    resend_api_key: str = ""
+    mail_from: str = ""            # e.g. "TCG Sniper <noreply@jouwdomein.nl>"
+    support_email: str = ""        # shown to customers as contact address
+
     # Render sets this automatically to the service's public https:// address.
     render_external_url: str = ""
 

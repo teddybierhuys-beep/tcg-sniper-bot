@@ -1,0 +1,60 @@
+# Render Blueprint: the same one-service setup as render.yaml, but on PAID plans, for when other
+# businesses pay for the app. NOT active: nothing here runs until you choose to use it.
+#
+# Difference with the free setup:
+# - the app never falls asleep, so scans and alerts run day and night;
+# - the database is permanent and gets daily back-ups (the free one is deleted after 30 days).
+#
+# Rough cost (Render prices December 2026): web service "starter" about $7/month (or "standard"
+# about $25/month when there are many customers) + database "basic-1gb" about $19/month.
+#
+# How to switch (in the Render dashboard, no code needed):
+# 1. Database: open tcg-sniper-bot-db, "Upgrade" to Basic 1 GB. Your data stays.
+# 2. Web service: open tcg-sniper-bot, Settings, "Instance type": Starter.
+# Or replace render.yaml with this file; Render then applies the paid plans on the next sync.
+projects:
+  - name: tcg-sniper-bot
+    environments:
+      - name: production
+        services:
+          - type: web
+            name: tcg-sniper-bot
+            runtime: docker
+            plan: starter
+            region: frankfurt
+            dockerfilePath: ./deploy/render-free/Dockerfile
+            dockerContext: .
+            healthCheckPath: /api/health
+            envVars:
+              - key: ENVIRONMENT
+                value: production
+              - key: COOKIE_SECURE
+                value: "true"
+              - key: SECRET_KEY
+                generateValue: true
+              - key: DATABASE_URL
+                fromDatabase:
+                  name: tcg-sniper-bot-db
+                  property: connectionString
+              - key: TELEGRAM_BOT_TOKEN
+                sync: false
+              - key: ANTHROPIC_API_KEY
+                sync: false
+              - key: SIGNUP_ENABLED
+                sync: false
+              - key: MOLLIE_API_KEY
+                sync: false
+              - key: RESEND_API_KEY
+                sync: false
+              - key: MAIL_FROM
+                sync: false
+              - key: SUPPORT_EMAIL
+                sync: false
+        databases:
+          - name: tcg-sniper-bot-db
+            plan: basic-1gb
+            region: frankfurt
+            postgresMajorVersion: "16"
+            databaseName: pokemon_sniper
+            user: sniper
+            ipAllowList: []   # private network only

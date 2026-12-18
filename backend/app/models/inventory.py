@@ -4,10 +4,11 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.models.workspace import TenantScoped
 from app.database.base import Base, TimestampMixin, utcnow
 
 
-class SaleRecord(TimestampMixin, Base):
+class SaleRecord(TenantScoped, TimestampMixin, Base):
     """Units from one inventory lot (a registered purchase) that you sold."""
 
     __tablename__ = "sale_records"
@@ -34,7 +35,7 @@ class DealDecision(str, enum.Enum):
     watching = "watching"
 
 
-class DealRecord(TimestampMixin, Base):
+class DealRecord(TenantScoped, TimestampMixin, Base):
     """A decision on an opportunity, with the numbers as they were at that moment (for looking back)."""
 
     __tablename__ = "deal_records"

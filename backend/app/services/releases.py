@@ -6,7 +6,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import PokemonSet, Product, ReleaseSchedule, ScheduleStatus
+from app.database.tenancy import scoped
+from app.models import PokemonSet, Product, ProductWatchlist, ReleaseSchedule, ScheduleStatus
 
 log = logging.getLogger(__name__)
 
@@ -26,12 +27,19 @@ def ensure_schedule(db: Session, pset: PokemonSet) -> ReleaseSchedule:
 
 
 def _set_monitoring(db: Session, set_id: int, on: bool) -> int:
-    """Switch monitoring for the products the user selected for this release (monitor_on_release)."""
+    """Switch monitoring for the products selected for this release (monitor_on_release): this
+    business's watch lists, and the shared product's "monitored" flag (switched off only when no
+    business still watches it)."""
     products = db.scalars(select(Product).where(Product.set_id == set_id, Product.monitor_on_release)).all()
+    ids = [p.id for p in products]
+    for w in db.scalars(select(ProductWatchlist).where(ProductWatchlist.product_id.in_(ids))).all():
+        w.is_active = on
+    db.flush()
+    with scoped(db, None):
+        still_watched = set(db.scalars(select(ProductWatchlist.product_id).where(
+            ProductWatchlist.product_id.in_(ids), ProductWatchlist.is_active)).all())
     for p in products:
-        p.is_monitored = on
-        for w in p.watchlists:
-            w.is_active = on
+        p.is_monitored = on or p.id in still_watched
     return len(products)
 
 
@@ -69,6 +77,7 @@ def activate_due(db: Session, now: datetime | None = None) -> list[int]:
     activated = []
     for s in due:
         if _aware(s.monitoring_start_at) <= now:
-            activate(db, s, now)
+            with scoped(db, s.workspace_id):   # each schedule belongs to one business
+                activate(db, s, now)
             activated.append(s.id)
     return activated
