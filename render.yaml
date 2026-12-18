@@ -1,9 +1,11 @@
-# Render Blueprint: FREE test setup for Pokémon Sniper.
-# Everything runs on Render's free plans (no costs). Limits of the free plans:
-# - the app goes to sleep after 15 minutes without visitors (first visit then takes ~1 minute),
-#   and background scans/alerts only run while it is awake;
-# - the free database is deleted by Render 30 days after it is created (plus a 14-day grace period).
-# For a permanent paid setup see deploy/render-paid.yaml and docs/deployment.md.
+# Render Blueprint for Pokémon Sniper: CHEAPEST PAID setup (was the free test setup).
+# - Web service on the smallest paid plan (0.5c-512mb, about $7/month): no more sleeping,
+#   background scans and Telegram alerts keep running day and night.
+# - Postgres on the smallest paid plan (0.1c-256mb, about $6/month) with 1 GB storage
+#   (about $0.30/month). Upgrading the existing free database keeps all data and stops
+#   Render from deleting it.
+# Merging this to main makes Render apply it automatically (autoSync) and start billing.
+# The larger two-service setup is still in deploy/render-paid.yaml; see docs/deployment.md.
 projects:
   - name: tcg-sniper-bot
     environments:
@@ -12,7 +14,7 @@ projects:
           - type: web
             name: tcg-sniper-bot
             runtime: docker
-            plan: free
+            plan: 0.5c-512mb
             region: frankfurt
             dockerfilePath: ./deploy/render-free/Dockerfile
             dockerContext: .
@@ -48,7 +50,8 @@ projects:
                 sync: false
         databases:
           - name: tcg-sniper-bot-db
-            plan: free
+            plan: 0.1c-256mb
+            diskSizeGB: 1     # smallest size; can be raised later, never lowered
             region: frankfurt
             postgresMajorVersion: "16"
             databaseName: pokemon_sniper

@@ -60,6 +60,16 @@ Checked here: the image was built and run in production mode against PostgreSQL
 (migrations, login, cross-site block, all 18 pages without errors, about 240 MB memory,
 the free plan has 512 MB). Not yet run on Render itself.
 
+### Moving the free setup to the cheapest paid plans (prepared 2026-12-18)
+`render.yaml` now asks for the smallest paid plans for the same two resources, so the
+existing app and database are upgraded in place (same address, same data):
+- web service `0.5c-512mb`: about $7/month (no sleeping; scans and alerts run all the time);
+- Postgres `0.1c-256mb` with 1 GB storage: about $6 + $0.30/month (no 30-day deletion).
+The Hobby workspace stays free (5 GB traffic/month included, then $0.15/GB).
+Prices from render.com/pricing, checked 2026-12-18. Before merging, add a payment card in
+the Render dashboard (Billing). Merging to `main` makes the Blueprint apply the change
+automatically; the database is unavailable for a few minutes while Render moves it.
+
 ## Option 3: Render paid plans (permanent)
 `deploy/render-paid.yaml` (give this path when creating the Blueprint) describes three resources in the Frankfurt region (EU):
 `sniper-api` (backend, 1 instance), `sniper-web` (frontend) and `sniper-db` (PostgreSQL,
