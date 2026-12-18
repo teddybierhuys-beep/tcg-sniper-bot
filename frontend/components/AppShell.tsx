@@ -70,7 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (status && !status.authenticated) router.replace("/login");
     // Trial or subscription ended: only the subscription page works until they choose a plan.
-    else if (status?.has_access === false && pathname !== "/abonnement") router.replace("/abonnement");
+    else if (status?.has_access === false && pathname !== "/abonnement" && pathname !== "/feedback") router.replace("/abonnement");
     else if (status?.simple_mode && pathname === "/") router.replace("/simple");
   }, [status, router, pathname]);
 

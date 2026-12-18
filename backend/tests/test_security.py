@@ -9,7 +9,7 @@ PUBLIC = {"/api/health", "/api/auth/setup", "/api/auth/login", "/api/auth/status
           # Sign-up and "forgot password" (rate limited; sign-up is off unless SIGNUP_ENABLED is set),
           # and Mollie's webhook (which only triggers a lookup at Mollie).
           "/api/auth/signup", "/api/auth/forgot", "/api/billing/webhook",
-          "/api/legal/{name}"}   # terms and privacy statement: public texts
+          "/api/legal/{name}", "/api/auth/offer"}   # terms and privacy statement: public texts
 
 
 def test_every_api_route_requires_login(client):

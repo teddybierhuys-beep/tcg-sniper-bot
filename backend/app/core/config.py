@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     # the terms, privacy statement and prices are final.
     signup_enabled: bool = False
     trial_days: int = 14
+    # Launch offer: the first N businesses that sign up get a longer free period.
+    launch_offer_count: int = 10
+    launch_offer_days: int = 90
     # Subscriptions through Mollie (https://www.mollie.com). Without a key, billing is off and
     # every business can use everything (handy while testing with friends).
     mollie_api_key: str = ""

@@ -1,7 +1,7 @@
 import {
   LayoutDashboard, Settings, Layers, Package, Store, Activity, CalendarDays, LineChart, History,
   Calculator, Radar, ShoppingCart, Network, Building2, Boxes, Wallet, ScrollText, Bot, Zap, Users, Percent, CreditCard,
-  ShieldCheck, type LucideIcon,
+  ShieldCheck, MessageSquare, type LucideIcon,
 } from "lucide-react";
 
 // adminOnly: only for the app owner's own business; customerOnly: only for businesses that pay.
@@ -32,6 +32,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Verkoopplatformen", href: "/platformen", icon: Percent, built: true, phase: 10 },
   { label: "Team & logins", href: "/team", icon: Users, built: true, phase: 9 },
   { label: "Abonnement", href: "/abonnement", icon: CreditCard, built: true, phase: 10, customerOnly: true },
+  { label: "Feedback geven", href: "/feedback", icon: MessageSquare, built: true, phase: 10, customerOnly: true },
   { label: "Klanten (beheer)", href: "/beheer", icon: ShieldCheck, built: true, phase: 10, adminOnly: true },
   { label: "Settings", href: "/settings", icon: Settings, built: true, phase: 1 },
 ];
@@ -43,5 +44,6 @@ export const SIMPLE_NAV: NavItem[] = [
   { label: "Waar verkopen?", href: "/platformen", icon: Percent, built: true, phase: 10 },
   { label: "Mijn account", href: "/team", icon: Users, built: true, phase: 9 },
   { label: "Abonnement", href: "/abonnement", icon: CreditCard, built: true, phase: 10, customerOnly: true },
+  { label: "Feedback geven", href: "/feedback", icon: MessageSquare, built: true, phase: 10, customerOnly: true },
   { label: "Klanten (beheer)", href: "/beheer", icon: ShieldCheck, built: true, phase: 10, adminOnly: true },
 ];

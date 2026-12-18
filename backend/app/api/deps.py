@@ -12,7 +12,7 @@ from app.models import User, UserSession
 
 # Pages that keep working when a workspace's trial or subscription has ended, so the owner can
 # still log in, pay, export or see their account.
-ALWAYS_ALLOWED = ("/api/auth", "/api/billing", "/api/me", "/api/account")
+ALWAYS_ALLOWED = ("/api/auth", "/api/billing", "/api/me", "/api/account", "/api/feedback")
 
 
 def _as_aware(dt: datetime) -> datetime:
