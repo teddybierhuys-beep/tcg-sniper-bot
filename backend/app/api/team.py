@@ -12,11 +12,10 @@ from app.core.security import hash_password
 from app.database.session import get_db
 from app.database.tenancy import scoped
 from app.models import User, UserSession
-from app.services import telegram
+from app.services import plans, telegram
 
 router = APIRouter(prefix="/api", tags=["team"])
 
-MAX_USERS = 5
 CHAT_ID = r"^-?\d{1,20}$|^@[A-Za-z0-9_]{5,32}$"
 
 
@@ -90,8 +89,7 @@ def list_users(user: User = Depends(get_current_user), db: Session = Depends(get
 @router.post("/team/users", status_code=201)
 @limiter.limit("10/minute")
 def add_user(request: Request, body: NewUser, owner: User = Depends(require_owner), db: Session = Depends(get_db)):
-    if db.scalar(select(func.count(User.id))) >= MAX_USERS:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"At most {MAX_USERS} accounts.")
+    plans.check_room(owner.workspace, "logins", db.scalar(select(func.count(User.id))) or 0)
     with scoped(db, None):   # usernames are unique across all businesses (they log in on the same page)
         taken = db.scalar(select(User.id).where(or_(func.lower(User.username) == body.username.lower(),
                                                     func.lower(User.email) == body.username.lower())))

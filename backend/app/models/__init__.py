@@ -19,3 +19,4 @@ from app.models.whatnot import (  # noqa: F401
 )
 from app.models.platforms import SalesPlatform  # noqa: F401
 from app.models.feedback import Feedback  # noqa: F401
+from app.models.waitlist import WaitlistEntry  # noqa: F401

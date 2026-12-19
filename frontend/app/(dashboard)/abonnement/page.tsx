@@ -2,16 +2,36 @@
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
-import { Alert, Badge, Button, Card, Input, PageHeader } from "@/components/ui";
+import { Alert, Badge, Button, Card, Input, PageHeader, Table } from "@/components/ui";
 import { api, formatMoney } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
 type Billing = {
   billing_enabled: boolean; plan: string; status: string; is_platform: boolean; has_access: boolean;
   trial_ends_at: string | null; paid_until: string | null; has_subscription: boolean;
-  prices: { basic: number; pro: number }; ai: { limit: number; used: number; left: number | null };
+  prices: Record<Currency, Record<"basic" | "pro", Record<Interval, { list: number; price: number }>>>;
+  currency: Currency; interval: Interval; founder: boolean; discount_pct: number;
+  limits: Limits; plan_limits: { basic: Limits; pro: Limits }; usage: { logins: number; watches: number };
+  ai: { limit: number; used: number; left: number | null };
   support_email: string | null; workspace_name: string; is_owner: boolean;
 };
+type Currency = "EUR" | "GBP" | "USD";
+type Interval = "month" | "year";
+type Limits = { logins: number; watches: number | null; release_mode: boolean; connections: boolean };
+
+const CURRENCIES: Currency[] = ["EUR", "GBP", "USD"];
+
+/** What Basic and Pro include, side by side. */
+const COMPARE: { label: string; basic: (l: Limits) => string; pro: (l: Limits) => string }[] = [
+  { label: "Voorraad, inkoop, verkopen en winst", basic: () => "✓", pro: () => "✓" },
+  { label: "Kosten per verkoopplatform vergelijken", basic: () => "✓", pro: () => "✓" },
+  { label: "Winkels volgen en Telegram-meldingen", basic: () => "✓", pro: () => "✓" },
+  { label: "Producten tegelijk volgen", basic: (l) => `${l.watches}`, pro: (l) => `${l.watches}` },
+  { label: "Logins voor je team", basic: (l) => `${l.logins}`, pro: (l) => `${l.logins}` },
+  { label: "Release-modus (extra snel checken bij nieuwe sets)", basic: () => "—", pro: () => "✓" },
+  { label: "Whatnot-koppeling (orders automatisch ophalen)", basic: () => "—", pro: () => "✓" },
+  { label: "AI-analist", basic: () => "—", pro: () => "100 vragen per maand" },
+];
 
 const PLAN_NAMES: Record<string, string> = { trial: "Proefperiode", basic: "Basis", pro: "Pro", free: "Gratis" };
 
@@ -25,6 +45,8 @@ export default function BillingPage() {
   const [msg, setMsg] = useState<{ kind: "error" | "success" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmName, setConfirmName] = useState("");
+  const [currency, setCurrency] = useState<Currency | null>(null);   // null = what the account uses now
+  const [period, setPeriod] = useState<Interval | null>(null);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("betaald")) {
@@ -48,7 +70,9 @@ export default function BillingPage() {
   }
 
   const checkout = (plan: "basic" | "pro") => run(async () => {
-    const r = await api<{ checkout_url: string }>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ plan }) });
+    const r = await api<{ checkout_url: string }>("/api/billing/checkout", {
+      method: "POST", body: JSON.stringify({ plan, currency: currency ?? data?.currency, interval: period ?? data?.interval }),
+    });
     window.location.href = r.checkout_url;   // Mollie's own payment page
   });
 
@@ -78,11 +102,12 @@ export default function BillingPage() {
   if (error) return <Alert>{error}</Alert>;
   if (!data) return <p className="text-sm text-zinc-500">Laden…</p>;
 
-  const plans: { key: "basic" | "pro"; name: string; price: number; features: string[] }[] = [
-    { key: "basic", name: "Basis", price: data.prices.basic,
-      features: ["Voorraad, inkoop en verkopen", "Kosten per verkoopplatform vergelijken", "Winkels volgen en Telegram-meldingen", "Whatnot koppelen"] },
-    { key: "pro", name: "Pro", price: data.prices.pro,
-      features: ["Alles uit Basis", "Snelle release-modus", "AI-analist (maandlimiet)", "Meerdere teamleden"] },
+  const cur = currency ?? data.currency;
+  const per = period ?? data.interval;
+  const money = (cents: number) => formatMoney(cents, cur);
+  const plans: { key: "basic" | "pro"; name: string; blurb: string }[] = [
+    { key: "basic", name: "Basis", blurb: "Voor wie alleen verkoopt en zijn winst wil bijhouden." },
+    { key: "pro", name: "Pro", blurb: "Voor wie met een team werkt, veel volgt en bij releases snel wil zijn." },
   ];
 
   return (
@@ -94,28 +119,68 @@ export default function BillingPage() {
       <Card title="Huidige situatie">
         <div className="space-y-2 text-sm">
           <p>Abonnement: <Badge tone={data.has_access ? "green" : "red"}>{PLAN_NAMES[data.plan] ?? data.plan}</Badge>
+            {data.founder && <> <Badge tone="blue">founder</Badge></>}
             {data.status === "cancelled" && <> <Badge tone="amber">opgezegd</Badge></>}
             {data.status === "past_due" && <> <Badge tone="red">betaling mislukt</Badge></>}
           </p>
-          {data.plan === "trial" && <p>Gratis tot en met {date(data.trial_ends_at)}.</p>}
+          {data.plan === "trial" && <p>Gratis tot en met {date(data.trial_ends_at)}. In je proefperiode kun je alles van Pro gebruiken.</p>}
           {data.paid_until && <p>Betaald tot {date(data.paid_until)}.</p>}
+          {data.discount_pct > 0 && <p>Als founder krijg je {data.discount_pct}% korting op elke betaling, zolang je abonnement loopt.</p>}
+          <p>Gebruik: {data.usage.logins} van {data.limits.logins} logins · {data.usage.watches}
+            {data.limits.watches === null ? " gevolgde producten" : ` van ${data.limits.watches} gevolgde producten`}</p>
           <p>AI-vragen deze maand: {data.ai.limit < 0 ? "onbeperkt" : `${data.ai.used} van ${data.ai.limit}`}</p>
           {!data.billing_enabled && <p className="text-zinc-500">Betalen staat nog niet aan: je kunt de app voorlopig gratis gebruiken.</p>}
           {data.support_email && <p className="text-zinc-500">Vragen? Mail naar {data.support_email}.</p>}
         </div>
       </Card>
 
-      {data.billing_enabled && !data.is_platform && data.plan !== "free" && (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {plans.map((p) => (
-            <Card key={p.key} title={`${p.name}: ${formatMoney(p.price)} per maand`}>
-              <ul className="mb-4 list-disc space-y-1 pl-5 text-sm">{p.features.map((f) => <li key={f}>{f}</li>)}</ul>
-              {data.plan === p.key && data.has_subscription
-                ? <Badge tone="green">Je huidige abonnement</Badge>
-                : <Button disabled={busy || !data.is_owner || data.has_subscription} onClick={() => void checkout(p.key)}>Kies {p.name}</Button>}
-            </Card>
-          ))}
-        </div>
+      {!data.is_platform && data.plan !== "free" && (
+        <>
+          <div className="flex flex-wrap items-center gap-4 text-sm">
+            <div className="inline-flex overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-700" role="group" aria-label="Betaalperiode">
+              {(["month", "year"] as Interval[]).map((iv) => (
+                <button key={iv} type="button" aria-pressed={per === iv} onClick={() => setPeriod(iv)}
+                  className={`px-3 py-1.5 ${per === iv ? "bg-blue-600 text-white" : ""}`}>
+                  {iv === "month" ? "Per maand" : "Per jaar (2 maanden gratis)"}
+                </button>
+              ))}
+            </div>
+            <label className="flex items-center gap-2">Valuta
+              <select value={cur} onChange={(e) => setCurrency(e.target.value as Currency)}
+                className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 dark:border-zinc-700 dark:bg-zinc-950">
+                {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            {cur === "USD" && <span className="text-zinc-500">Prijzen in dollar zijn zonder sales tax.</span>}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {plans.map((p) => {
+              const price = data.prices[cur][p.key][per];
+              return (
+                <Card key={p.key} title={p.name} subtitle={p.blurb}>
+                  <p className="mb-4">
+                    <span className="text-2xl font-bold">{money(price.price)}</span>
+                    <span className="text-sm text-zinc-500"> per {per === "month" ? "maand" : "jaar"}</span>
+                    {price.price < price.list && <span className="ml-2 text-sm text-zinc-500 line-through">{money(price.list)}</span>}
+                  </p>
+                  {data.plan === p.key && data.has_subscription
+                    ? <Badge tone="green">Je huidige abonnement</Badge>
+                    : data.billing_enabled
+                      ? <Button disabled={busy || !data.is_owner || data.has_subscription} onClick={() => void checkout(p.key)}>Kies {p.name}</Button>
+                      : <p className="text-xs text-zinc-500">Kiezen kan zodra betalen aanstaat.</p>}
+                </Card>
+              );
+            })}
+          </div>
+          <Card title="Wat zit erin?">
+            <Table>
+              <thead><tr><th></th><th>Basis</th><th>Pro</th></tr></thead>
+              <tbody>{COMPARE.map((row) => (
+                <tr key={row.label}><td>{row.label}</td><td>{row.basic(data.plan_limits.basic)}</td><td>{row.pro(data.plan_limits.pro)}</td></tr>
+              ))}</tbody>
+            </Table>
+          </Card>
+        </>
       )}
       {data.has_subscription && data.is_owner && (
         <Button variant="secondary" disabled={busy} onClick={() => void cancel()}>Abonnement opzeggen</Button>

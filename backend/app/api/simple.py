@@ -25,7 +25,7 @@ from app.models import (
     SaleRecord, Shop, StockSnapshot, StockStatus, User,
 )
 from app.scanners.runner import release_boost_active, scanner_state
-from app.services import telegram, whatnot, whatnot_sync
+from app.services import plans, telegram, whatnot, whatnot_sync
 from app.services.bootstrap import get_or_create_settings
 from app.services.discovery import page_name
 from app.services.inventory import InventoryError, sold_quantity, unit_cost, validate_sale_quantity
@@ -260,9 +260,11 @@ class ReleaseModeIn(BaseModel):
     days: int = Field(ge=0, le=7)   # 0 switches it off
 
 
-@router.post("/release-mode", dependencies=[Depends(get_current_user)])
-def release_mode(body: ReleaseModeIn, db: Session = Depends(get_db)):
-    """New set coming out: check every shop every few minutes for the next few days."""
+@router.post("/release-mode")
+def release_mode(body: ReleaseModeIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """New set coming out: check every shop every few minutes for the next few days (Pro)."""
+    if body.days:
+        plans.require_feature(user.workspace, "release_mode")
     s = get_or_create_settings(db)
     s.release_boost_until = datetime.now(timezone.utc) + timedelta(days=body.days) if body.days else None
     for shop in db.scalars(select(Shop)).all():
@@ -279,8 +281,8 @@ class WatchIn(BaseModel):
     expected_price_cents: int | None = Field(default=None, ge=0, le=10_000_000)
 
 
-@router.post("/watch", status_code=201, dependencies=[Depends(get_current_user)])
-def watch_page(body: WatchIn, db: Session = Depends(get_db)):
+@router.post("/watch", status_code=201)
+def watch_page(body: WatchIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Watch a product page (pasted link or a newly discovered page): its shop is found from the link."""
     host = _host(body.url)
     shop = next((s for s in db.scalars(select(Shop).where(Shop.is_demo.is_(False))).all() if _host(s.website) == host), None)
@@ -288,6 +290,9 @@ def watch_page(body: WatchIn, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "This link is not from a shop in the app. Add the shop first (for Intertoys: press 'Set up Intertoys').")
     existing = db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_url == body.url))
+    if existing is None or not existing.is_active:
+        active = db.scalar(select(func.count(ProductWatchlist.id)).where(ProductWatchlist.is_active)) or 0
+        plans.check_room(user.workspace, "watches", active)
     if existing:
         product = db.get(Product, existing.product_id)
         product.is_monitored = existing.is_active = True

@@ -15,6 +15,7 @@ from app.core.security import encrypt_secret
 from app.database.session import SessionLocal, get_db
 from app.database.tenancy import set_workspace
 from app.models import Product, User, WhatnotConnection, WhatnotItemState, WhatnotLink, WhatnotListing, WhatnotOrderItem
+from app.services import plans
 from app.services import whatnot_sync as ws
 
 router = APIRouter(prefix="/api/whatnot", tags=["whatnot"])
@@ -80,6 +81,7 @@ class ConnectIn(BaseModel):
 @router.post("/connect")
 def connect(body: ConnectIn, background: BackgroundTasks, user: User = Depends(get_current_user),
             db: Session = Depends(get_db)):
+    plans.require_feature(user.workspace, "connections")
     token = body.token.strip()
     if not token.startswith("wn_"):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -115,6 +117,7 @@ def disconnect(db: Session = Depends(get_db)):
 def sync_now(background: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if ws.connection(db) is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Whatnot is nog niet gekoppeld.")
+    plans.require_feature(user.workspace, "connections")
     if ws.sync_lock.locked():
         return {"started": False, "syncing": True}
     background.add_task(_sync_in_background, user.workspace_id)

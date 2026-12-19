@@ -347,9 +347,10 @@ def test_feedback_reaches_app_owner_and_answer_goes_back(owner, two_shops):
     assert mine["status"] == "planned" and mine["reply"] == "Komt eraan!"
 
 
-def test_first_ten_businesses_get_three_months(owner, signup_on, monkeypatch, db):
+def test_first_businesses_are_founders_with_three_months_and_discount(owner, signup_on, monkeypatch, db):
     monkeypatch.setattr(get_settings(), "launch_offer_count", 2)
-    assert TestClient(app).get("/api/auth/offer").json() == {"trial_days": 90, "offer_places_left": 2, "offer_days": 90}
+    assert TestClient(app).get("/api/auth/offer").json() == {"trial_days": 90, "offer_places_left": 2, "offer_days": 90,
+                                                             "founder_discount_pct": 20}
     for i in range(3):
         _signup(f"Winkel {i}", f"w{i}@example.com")
     with scoped(db, None):
@@ -358,3 +359,7 @@ def test_first_ten_businesses_get_three_months(owner, signup_on, monkeypatch, db
     assert days[:2] == [89, 89] or days[:2] == [90, 90]
     assert days[2] in (13, 14)
     assert TestClient(app).get("/api/auth/offer").json()["offer_places_left"] == 0
+    with scoped(db, None):
+        founders = [(w.founder, w.discount_pct) for w in
+                    db.query(Workspace).filter(Workspace.is_platform.is_(False)).order_by(Workspace.id)]
+    assert founders == [(True, 20), (True, 20), (False, 0)]

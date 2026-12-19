@@ -35,6 +35,13 @@ class Workspace(TimestampMixin, Base):
     ai_month: Mapped[str | None] = mapped_column(String(7))
     ai_questions_used: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Founder = one of the first businesses (launch offer). discount_pct is locked in when the
+    # workspace is created and applies to every payment as long as the subscription runs.
+    founder: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    discount_pct: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    # What the business pays in (EUR | GBP | USD) and how often (month | year); set when choosing a plan.
+    currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR", nullable=False)
+    billing_interval: Mapped[str] = mapped_column(String(5), default="month", server_default="month", nullable=False)
 
 
 class TenantScoped:

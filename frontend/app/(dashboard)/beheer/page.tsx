@@ -63,8 +63,54 @@ export default function AdminPage() {
           </tbody>
         </Table>
       )}
+      <WaitlistOverview />
       <FeedbackInbox />
     </div>
+  );
+}
+
+type Waitlist = {
+  total: number; last_7_days: number; via_referral: number; converted: number; founder_places_left: number;
+  by_country: Record<string, number>; by_platform: Record<string, number>; by_sales: Record<string, number>;
+  entries: { id: number; email: string; created_at: string; language: string; country: string | null; platforms: string[];
+    monthly_sales: string | null; referrals: number; position: number; converted: boolean }[];
+};
+
+const top = (counts: Record<string, number>) =>
+  Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ") || "—";
+
+/** Who is waiting for the launch: totals, where they come from, and the latest sign-ups. */
+function WaitlistOverview() {
+  const { data, error } = useApi<Waitlist>("/api/waitlist/admin");
+  return (
+    <Card title={`Wachtlijst${data ? ` (${data.total})` : ""}`}
+      subtitle="Publieke pagina's: /wachtlijst (NL), /waitlist (EN) en /warteliste (DE).">
+      {error && <Alert>{error}</Alert>}
+      {data && (
+        <div className="space-y-3 text-sm">
+          <p>{data.last_7_days} nieuw deze week · {data.via_referral} via een doorverwijzing · {data.converted} al klant ·
+            nog {data.founder_places_left} founder-plekken</p>
+          <p><b>Landen:</b> {top(data.by_country)}</p>
+          <p><b>Platforms:</b> {top(data.by_platform)}</p>
+          <p><b>Verkoop per maand:</b> {top(data.by_sales)}</p>
+          {data.entries.length > 0 && (
+            <Table>
+              <thead><tr><th>Plek</th><th>E-mail</th><th>Land</th><th>Platforms</th><th>Doorverwezen</th><th>Aangemeld</th></tr></thead>
+              <tbody>{data.entries.slice(0, 50).map((e) => (
+                <tr key={e.id}>
+                  <td>#{e.position}</td>
+                  <td>{e.email} {e.converted && <Badge tone="green">klant</Badge>}</td>
+                  <td>{e.country ?? "—"} <span className="text-xs text-zinc-500">{e.language}</span></td>
+                  <td className="text-xs">{e.platforms.join(", ") || "—"}</td>
+                  <td>{e.referrals}</td>
+                  <td>{d(e.created_at)}</td>
+                </tr>))}
+              </tbody>
+            </Table>
+          )}
+        </div>
+      )}
+    </Card>
   );
 }
 
