@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Crosshair, LogOut, Menu, X } from "lucide-react";
+import { Compass, Crosshair, HelpCircle, LogOut, Menu, X } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NAV_ITEMS, SIMPLE_NAV } from "@/lib/navigation";
+import { OnboardingTour, tourSeen } from "@/components/OnboardingTour";
+import { helpHref, preferredLang } from "@/lib/lang";
 
 function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simple: boolean; admin: boolean }) {
   const pathname = usePathname();
@@ -18,7 +20,7 @@ function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simpl
       <div className="flex items-center gap-2 px-2">
         <Crosshair className="text-blue-600 dark:text-blue-400" size={22} aria-hidden />
         <div>
-          <div className="text-sm font-bold leading-tight">Pokémon Sniper</div>
+          <div className="text-sm font-bold leading-tight">LootTracker</div>
           <div className="text-[11px] text-zinc-500">{simple ? "Simpele modus" : "TCG trading intelligence"}</div>
         </div>
       </div>
@@ -29,6 +31,7 @@ function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simpl
             <li key={href}>
               <Link
                 href={href}
+                data-tour={href}
                 onClick={onNavigate}
                 aria-current={active ? "page" : undefined}
                 className={`flex items-center gap-3 rounded-md px-2 py-2 text-sm ${
@@ -64,6 +67,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [helpLink, setHelpLink] = useState("/help");
   const simple = Boolean(status?.simple_mode);
   const admin = Boolean(status?.is_platform_admin);
 
@@ -74,11 +79,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     else if (status?.simple_mode && pathname === "/") router.replace("/simple");
   }, [status, router, pathname]);
 
+  // New here? Start the guided tour once, after login (not while only the subscription page works).
+  const user = status?.authenticated ? status.username : null;
+  const canTour = Boolean(user) && status?.has_access !== false;
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect -- reads browser storage once after login */
+    setHelpLink(helpHref(preferredLang()));
+    if (canTour && user && !tourSeen(user)) setTourOpen(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [canTour, user]);
+
   if (error) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6 text-center">
         <div>
-          <p className="font-semibold">Cannot reach the Pokémon Sniper backend.</p>
+          <p className="font-semibold">Cannot reach the LootTracker server.</p>
           <p className="mt-1 text-sm text-zinc-500">Is it running? See the README for how to start it. ({error})</p>
         </div>
       </div>
@@ -106,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
-          <button className="p-1 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+          <button className="p-1 lg:hidden" data-tour="menu-button" onClick={() => setMobileOpen(true)} aria-label="Open menu">
             <Menu size={20} />
           </button>
           <div className="flex-1" />
@@ -114,6 +129,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {status.workspace_name && <span className="hidden font-medium text-zinc-700 sm:inline dark:text-zinc-300">{status.workspace_name} · </span>}
             {status.username}
           </span>
+          <div data-tour="help" className="flex items-center">
+            {canTour && (
+              <button onClick={() => { setMobileOpen(false); setTourOpen(true); }} title="Rondleiding / Tour"
+                className="flex items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
+                <Compass size={16} aria-hidden /> <span className="hidden sm:inline">Rondleiding</span>
+              </button>
+            )}
+            <Link href={helpLink} title="Help"
+              className="flex items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
+              <HelpCircle size={16} aria-hidden /> <span className="hidden sm:inline">Help</span>
+            </Link>
+          </div>
           <ThemeToggle />
           <button
             onClick={() => void logout()}
@@ -124,6 +151,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
       </div>
+      {tourOpen && user && <OnboardingTour user={user} simple={simple} onClose={() => setTourOpen(false)} />}
     </div>
   );
 }
