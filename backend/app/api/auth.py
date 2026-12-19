@@ -18,7 +18,7 @@ from app.schemas.auth import (
     AuthStatus, ChangePasswordRequest, Credentials, ForgotPasswordRequest, LoginRequest, OwnerResetRequest,
     SignupRequest, UseLinkRequest,
 )
-from app.services import mail
+from app.services import mail, plans, waitlist
 from app.services.billing import has_access
 from app.services.platforms import ensure_platforms
 
@@ -91,12 +91,15 @@ def launch_offer(db: Session = Depends(get_db)) -> dict:
     cfg = get_settings()
     customers = db.scalar(select(func.count(Workspace.id)).where(Workspace.is_platform.is_(False))) or 0
     return {"trial_days": trial_days_for_new(db), "offer_places_left": max(cfg.launch_offer_count - customers, 0),
-            "offer_days": cfg.launch_offer_days}
+            "offer_days": cfg.launch_offer_days, "founder_discount_pct": cfg.founder_discount_pct}
 
 
 def _new_workspace(db: Session, name: str, *, platform: bool = False) -> Workspace:
     now = datetime.now(timezone.utc)
-    ws = Workspace(name=name, is_platform=platform, plan="free" if platform else "trial",
+    customers = db.scalar(select(func.count(Workspace.id)).where(Workspace.is_platform.is_(False))) or 0
+    founder, discount = (False, 0) if platform else plans.founder_terms(customers)
+    ws = Workspace(name=name, is_platform=platform, plan="free" if platform else "trial", founder=founder,
+                   discount_pct=discount,
                    trial_ends_at=None if platform else now + timedelta(days=trial_days_for_new(db)),
                    terms_accepted_at=None if platform else now)
     db.add(ws)
@@ -141,6 +144,7 @@ def signup(request: Request, body: SignupRequest, response: Response, db: Sessio
     user = User(username=username, email=email, password_hash=hash_password(body.password), is_owner=True,
                 simple_mode=True, workspace_id=ws.id)
     db.add(user)
+    waitlist.apply_rewards(db, ws, email)   # free months earned by bringing in others on the waiting list
     db.commit()
     log.info("New business signed up (workspace %s)", ws.id)
     _start_session(db, user, response)

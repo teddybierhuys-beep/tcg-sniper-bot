@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -15,7 +15,7 @@ from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.database.base import Base
 from app.database.session import get_db
-from app.models import TenantScoped, User, Workspace
+from app.models import ProductWatchlist, TenantScoped, User, Workspace
 from app.services import billing
 
 router = APIRouter(prefix="/api", tags=["billing"])
@@ -30,11 +30,16 @@ def _owner(user: User = Depends(get_current_user)) -> User:
 
 class CheckoutIn(BaseModel):
     plan: str = Field(pattern=r"^(basic|pro)$")
+    currency: str = Field(default="EUR", pattern=r"^(EUR|GBP|USD)$")
+    interval: str = Field(default="month", pattern=r"^(month|year)$")
 
 
 @router.get("/billing")
-def billing_status(user: User = Depends(get_current_user)):
-    return {**billing.summary(user.workspace), "workspace_name": user.workspace.name, "is_owner": user.is_owner}
+def billing_status(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    usage = {"logins": db.scalar(select(func.count(User.id))) or 0,
+             "watches": db.scalar(select(func.count(ProductWatchlist.id)).where(ProductWatchlist.is_active)) or 0}
+    return {**billing.summary(user.workspace), "usage": usage, "workspace_name": user.workspace.name,
+            "is_owner": user.is_owner}
 
 
 @router.post("/billing/checkout")
@@ -45,7 +50,8 @@ def checkout(request: Request, body: CheckoutIn, user: User = Depends(_owner), d
     if user.workspace.is_platform or user.workspace.plan == "free":
         raise HTTPException(status.HTTP_409_CONFLICT, "Dit account hoeft niet te betalen.")
     try:
-        url = billing.start_checkout(user.workspace, body.plan, user.email)
+        url = billing.start_checkout(user.workspace, body.plan, user.email, currency=body.currency,
+                                     interval=body.interval)
     except billing.BillingError as e:
         db.rollback()
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e)) from e

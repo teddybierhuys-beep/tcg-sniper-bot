@@ -9,12 +9,13 @@ from app.api.deps import get_current_user, require_platform_admin
 from app.database.session import get_db
 from app.models import (
     PokemonSet, PriceHistory, PriceKind, Product, ProductCategory, ProductIdentifier, ProductWatchlist,
-    ScannerLog, ScanResult, Shop, StockSnapshot,
+    ScannerLog, ScanResult, Shop, StockSnapshot, User,
 )
 from app.schemas.catalog import (
     CategoryIn, CategoryOut, IdentifierIn, IdentifierOut, ManualCheckIn, MatchIn, ProductIn, ProductOut,
     ProductPatch, WatchlistIn, WatchlistOut,
 )
+from app.services import plans
 from app.services.matching import MatchCandidate, match_product, normalize_code, normalize_gtin
 
 router = APIRouter(prefix="/api", tags=["products"], dependencies=[Depends(get_current_user)])
@@ -244,13 +245,21 @@ def delete_identifier(product_id: int, identifier_id: int, db: Session = Depends
 
 
 # ---------- watchlists (which shops to watch, with product links) ----------
+def _check_watch_room(db: Session, user: User) -> None:
+    active = db.scalar(select(func.count(ProductWatchlist.id)).where(ProductWatchlist.is_active)) or 0
+    plans.check_room(user.workspace, "watches", active)
+
+
 @router.post("/products/{product_id}/watchlists", response_model=WatchlistOut, status_code=201)
-def add_watchlist(product_id: int, body: WatchlistIn, db: Session = Depends(get_db)):
+def add_watchlist(product_id: int, body: WatchlistIn, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
     get_or_404(db, Product, product_id, "Product")
     get_or_404(db, Shop, body.shop_id, "Shop")
     if db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_id == product_id,
                                                 ProductWatchlist.shop_id == body.shop_id)):
         raise conflict("This shop is already linked to the product")
+    if body.is_active:
+        _check_watch_room(db, user)
     data = body.model_dump()
     data["product_url"] = str(body.product_url) if body.product_url else None
     w = ProductWatchlist(product_id=product_id, **data)
@@ -261,8 +270,11 @@ def add_watchlist(product_id: int, body: WatchlistIn, db: Session = Depends(get_
 
 
 @router.put("/watchlists/{watch_id}", response_model=WatchlistOut)
-def update_watchlist(watch_id: int, body: WatchlistIn, db: Session = Depends(get_db)):
+def update_watchlist(watch_id: int, body: WatchlistIn, db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)):
     w = get_or_404(db, ProductWatchlist, watch_id, "Shop link")
+    if body.is_active and not w.is_active:
+        _check_watch_room(db, user)
     if body.shop_id != w.shop_id:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Shop cannot be changed; remove and re-add the link")
     data = body.model_dump(exclude={"shop_id"})
