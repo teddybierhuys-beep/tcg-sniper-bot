@@ -93,3 +93,28 @@ def test_frontend_origin_defaults_to_render_address_only_when_unset():
     assert Settings(render_external_url="https://x.onrender.com/").frontend_origin == "https://x.onrender.com"
     explicit = Settings(render_external_url="https://x.onrender.com", frontend_origin="https://mine.example")
     assert explicit.frontend_origin == "https://mine.example"
+
+
+def test_allowed_origins_include_render_address_and_own_domain():
+    from app.core.config import Settings
+
+    cfg = Settings(render_external_url="https://x.onrender.com/", frontend_origin="https://loottracker.nl",
+                   extra_origins=" https://loottracker.nl, https://www.loottracker.nl/ ,")
+    assert cfg.allowed_origins == ["https://loottracker.nl", "https://x.onrender.com", "https://www.loottracker.nl"]
+
+
+def test_post_from_own_domain_is_allowed_and_other_site_blocked():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.core.middleware import SecurityMiddleware
+
+    app = FastAPI()
+
+    @app.post("/api/ping")
+    def ping():
+        return {"ok": True}
+
+    app.add_middleware(SecurityMiddleware, allowed_origins=["https://x.onrender.com", "https://loottracker.nl"])
+    client = TestClient(app)
+    assert client.post("/api/ping", json={}, headers={"Origin": "https://loottracker.nl"}).status_code == 200
+    assert client.post("/api/ping", json={}, headers={"Origin": "https://evil.example"}).status_code == 403

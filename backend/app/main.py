@@ -51,9 +51,9 @@ def create_app() -> FastAPI:
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     app.add_middleware(SlowAPIMiddleware)
-    app.add_middleware(SecurityMiddleware, allowed_origins=[cfg.frontend_origin], hsts=production)
+    app.add_middleware(SecurityMiddleware, allowed_origins=cfg.allowed_origins, hsts=production)
     app.add_middleware(
-        CORSMiddleware, allow_origins=[cfg.frontend_origin], allow_credentials=True,
+        CORSMiddleware, allow_origins=cfg.allowed_origins, allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type"],
     )
 

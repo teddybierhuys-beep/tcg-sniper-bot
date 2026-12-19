@@ -17,6 +17,10 @@ projects:
             dockerfilePath: ./deploy/render-free/Dockerfile
             dockerContext: .
             healthCheckPath: /api/health
+            # Own web address. DNS is set at the domain registrar (see docs/deployment.md).
+            domains:
+              - loottracker.nl
+              - www.loottracker.nl
             envVars:
               - key: ENVIRONMENT
                 value: production
@@ -24,6 +28,9 @@ projects:
                 value: "true"
               - key: SECRET_KEY
                 generateValue: true
+              # Logins via the own domain are allowed next to the onrender.com address.
+              - key: EXTRA_ORIGINS
+                value: https://loottracker.nl,https://www.loottracker.nl
               - key: DATABASE_URL
                 fromDatabase:
                   name: tcg-sniper-bot-db
