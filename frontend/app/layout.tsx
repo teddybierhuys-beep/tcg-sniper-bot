@@ -3,8 +3,8 @@ import "./globals.css";
 import { AuthProvider } from "@/components/AuthProvider";
 
 export const metadata: Metadata = {
-  title: "Pokémon Sniper",
-  description: "Pokémon TCG trading & reselling intelligence",
+  title: "LootTracker",
+  description: "Stock alerts, inventory and profit for trading card sellers",
 };
 
 // Applies the saved theme before first paint, so there is no light/dark flash.

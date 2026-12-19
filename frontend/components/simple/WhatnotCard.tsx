@@ -43,7 +43,7 @@ function Steps() {
           Whatnot → Developer → Personal access tokens <ExternalLink size={14} aria-hidden />
         </a>
       </li>
-      <li>Maak een nieuwe sleutel (token). Naam: <b>TCG Sniper</b>. Verloopt na: <b>90 dagen</b> (of nooit).</li>
+      <li>Maak een nieuwe sleutel (token). Naam: <b>LootTracker</b>. Verloopt na: <b>90 dagen</b> (of nooit).</li>
       <li>Zet alleen deze twee rechten aan: <b>read:orders</b> en <b>read:inventory</b>. Niets met &quot;write&quot;: de app hoeft niets te veranderen.</li>
       <li>Kopieer de sleutel. Hij begint met <code>wn_pat_tk_</code> en je ziet hem maar één keer.</li>
       <li>Plak hem hieronder en druk op <b>Koppelen</b>. Stuur de sleutel nooit via WhatsApp, mail of chat.</li>

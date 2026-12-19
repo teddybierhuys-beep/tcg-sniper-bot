@@ -48,7 +48,7 @@ export default function LoginPage() {
       <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex items-center gap-2">
           <Crosshair className="text-blue-600 dark:text-blue-400" aria-hidden />
-          <h1 className="text-lg font-bold">Pokémon Sniper</h1>
+          <h1 className="text-lg font-bold">LootTracker</h1>
         </div>
         {status === null && !backendError && <p className="text-sm text-zinc-500">Verbinden…</p>}
         {backendError && <Alert>De server reageert niet. Probeer het over een minuut opnieuw. ({backendError})</Alert>}
@@ -78,6 +78,11 @@ export default function LoginPage() {
             )}
           </>
         )}
+        <p className="text-center text-xs text-zinc-500">
+          <Link href="/help" className="hover:underline">Hoe werkt het?</Link>
+          {" · "}<Link href="/help/en" className="hover:underline">How it works</Link>
+          {" · "}<Link href="/help/de" className="hover:underline">So funktioniert&apos;s</Link>
+        </p>
       </form>
     </div>
   );
