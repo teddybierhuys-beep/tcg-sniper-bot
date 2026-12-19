@@ -55,15 +55,31 @@ class Settings(BaseSettings):
     # the terms, privacy statement and prices are final.
     signup_enabled: bool = False
     trial_days: int = 14
-    # Launch offer: the first N businesses that sign up get a longer free period.
-    launch_offer_count: int = 10
+    # Launch offer ("founders"): the first N businesses that sign up get a longer free period and a
+    # discount (founder_discount_pct) on every payment for as long as they stay subscribed.
+    launch_offer_count: int = 100
     launch_offer_days: int = 90
+    founder_discount_pct: int = 20
+    # Waiting list: every `referral_bonus_every` people someone brings in = `referral_bonus_days` extra
+    # free days when they create their account, at most `referral_bonus_max_days`. Each referral also
+    # moves them `referral_position_boost` places up the list.
+    referral_bonus_every: int = 3
+    referral_bonus_days: int = 30
+    referral_bonus_max_days: int = 90
+    referral_position_boost: int = 10
     # Subscriptions through Mollie (https://www.mollie.com). Without a key, billing is off and
     # every business can use everything (handy while testing with friends).
     mollie_api_key: str = ""
     mollie_api_base: str = "https://api.mollie.com/v2"
+    # Monthly prices per currency (EUR and GBP include VAT, USD excludes sales tax).
+    # A year costs `yearly_months_paid` months.
     price_basic_cents: int = 1500
     price_pro_cents: int = 3000
+    price_basic_gbp_cents: int = 1300
+    price_pro_gbp_cents: int = 2600
+    price_basic_usd_cents: int = 1600
+    price_pro_usd_cents: int = 3200
+    yearly_months_paid: int = 10
     # AI Analyst questions per month per plan (-1 = unlimited). The platform workspace is unlimited.
     ai_limit_trial: int = 10
     ai_limit_basic: int = 0

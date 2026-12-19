@@ -81,7 +81,8 @@ def _opportunity_job() -> None:
 def _whatnot_job() -> None:
     from sqlalchemy import select
 
-    from app.models import WhatnotConnection
+    from app.models import WhatnotConnection, Workspace
+    from app.services.plans import limits
     from app.services.whatnot_sync import run_sync
 
     def one(db):
@@ -90,7 +91,11 @@ def _whatnot_job() -> None:
             log.warning("Whatnot sync: %s", result["error"])
     try:
         with SessionLocal() as db:
-            _for_each_workspace(db, one, only=set(db.scalars(select(WhatnotConnection.workspace_id))))
+            # Automatic syncing is a Pro feature: a business that moved to Basic keeps its data,
+            # but its orders are no longer fetched automatically.
+            ids = set(db.scalars(select(WhatnotConnection.workspace_id)))
+            ids = {w.id for w in db.scalars(select(Workspace).where(Workspace.id.in_(ids))) if limits(w)["connections"]}
+            _for_each_workspace(db, one, only=ids)
     except Exception:
         log.exception("Whatnot sync job failed")
 
