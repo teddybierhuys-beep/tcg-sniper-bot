@@ -60,6 +60,20 @@ Checked here: the image was built and run in production mode against PostgreSQL
 (migrations, login, cross-site block, all 18 pages without errors, about 240 MB memory,
 the free plan has 512 MB). Not yet run on Render itself.
 
+## Own domain (loottracker.nl)
+
+`render.yaml` adds `loottracker.nl` and `www.loottracker.nl` to the web service (Render redirects
+www to the main address and arranges HTTPS itself). At the domain registrar set:
+
+| Type  | Name  | Value                                  |
+|-------|-------|----------------------------------------|
+| A     | `@`   | `216.24.57.1` (or ALIAS/ANAME to the onrender.com address) |
+| CNAME | `www` | `tcg-sniper-bot-hec9.onrender.com`     |
+
+Remove any other A or AAAA records for `@` and `www` (often a parking page). `EXTRA_ORIGINS`
+lets logins work on the own domain next to the onrender.com address. Once HTTPS works, set
+`FRONTEND_ORIGIN=https://loottracker.nl` so e-mailed links and payment return pages use the domain.
+
 ## Option 3: Render paid plans (permanent)
 `deploy/render-paid.yaml` (give this path when creating the Blueprint) describes three resources in the Frankfurt region (EU):
 `sniper-api` (backend, 1 instance), `sniper-web` (frontend) and `sniper-db` (PostgreSQL,

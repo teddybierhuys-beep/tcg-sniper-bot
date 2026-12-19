@@ -75,6 +75,20 @@ class Settings(BaseSettings):
 
     # Render sets this automatically to the service's public https:// address.
     render_external_url: str = ""
+    # Other web addresses the app is reachable on (own domain), comma separated,
+    # e.g. "https://loottracker.nl,https://www.loottracker.nl". Logins from these are allowed.
+    extra_origins: str = ""
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        """Every address the website is served on: main address, Render address and extras."""
+        found = [self.frontend_origin, self.render_external_url, *self.extra_origins.split(",")]
+        result: list[str] = []
+        for origin in found:
+            origin = origin.strip().rstrip("/")
+            if origin and origin not in result:
+                result.append(origin)
+        return result
 
     @model_validator(mode="after")
     def _default_origin_on_render(self):
