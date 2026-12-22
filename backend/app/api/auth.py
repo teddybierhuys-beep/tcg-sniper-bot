@@ -11,15 +11,16 @@ from sqlalchemy.orm import Session
 from app.api.deps import _as_aware, get_current_user, user_from_cookie
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
+from app.core import totp
 from app.core.security import hash_password, hash_token, new_session_token, verify_password
 from app.database.session import get_db
 from app.database.tenancy import scoped
 from app.models import LoginLink, User, UserSession, Workspace
 from app.schemas.auth import (
-    AcceptTermsRequest, AuthStatus, ChangePasswordRequest, Credentials, ForgotPasswordRequest, LoginRequest, OwnerResetRequest,
-    SignupRequest, UseLinkRequest,
+    AcceptTermsRequest, AuthStatus, ChangePasswordRequest, CodeConfirm, Credentials, ForgotPasswordRequest,
+    LoginRequest, OwnerResetRequest, PasswordAndCode, PasswordConfirm, SignupRequest, TwoStepLogin, UseLinkRequest,
 )
-from app.services import mail, plans, terms, waitlist
+from app.services import mail, plans, terms, two_step, waitlist
 from app.services.billing import has_access
 from app.services.platforms import ensure_platforms
 
@@ -76,7 +77,7 @@ def auth_status(request: Request, db: Session = Depends(get_db)) -> AuthStatus:
     return AuthStatus(setup_required=setup_required, authenticated=True, username=user.username,
                       is_owner=user.is_owner, simple_mode=user.simple_mode, workspace_name=user.workspace.name,
                       is_platform_admin=user.workspace.is_platform, has_access=has_access(user.workspace),
-                      signup_enabled=signup, needs_terms=terms.must_accept(db, user),
+                      signup_enabled=signup, two_step_enabled=user.totp_enabled, needs_terms=terms.must_accept(db, user),
                       terms_version=terms.TERMS_VERSION)
 
 
@@ -195,16 +196,44 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
     return answer
 
 
+def _finish_login(db: Session, user: User, response: Response) -> dict:
+    """After a correct password: ask for the authenticator code when two-step verification is on."""
+    if user.totp_enabled:
+        db.commit()
+        return {"username": user.username, "two_step_required": True, "ticket": two_step.make_ticket(user)}
+    two_step.clear_failures(user)
+    _start_session(db, user, response)
+    return {"username": user.username}
+
+
 @router.post("/login")
 @limiter.limit(get_settings().login_rate_limit)
 def login(request: Request, body: LoginRequest, response: Response, db: Session = Depends(get_db)) -> dict:
     name = body.username.strip().lower()
     user = db.scalar(select(User).where(or_(func.lower(User.username) == name, func.lower(User.email) == name)))
+    if user is not None:
+        two_step.ensure_not_locked(user)
     if user is None or not verify_password(body.password, user.password_hash):
         log.warning("Failed login attempt")
+        if user is not None:
+            two_step.register_failure(db, user)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")
+    return _finish_login(db, user, response)
+
+
+@router.post("/login/two-step")
+@limiter.limit(get_settings().login_rate_limit)
+def login_two_step(request: Request, body: TwoStepLogin, response: Response, db: Session = Depends(get_db)) -> dict:
+    """Second step of logging in: the code from the authenticator app (or a recovery code)."""
+    user = two_step.read_ticket(db, body.ticket)
+    two_step.ensure_not_locked(user)
+    if not two_step.check_code(user, body.code):
+        log.warning("Wrong two-step code")
+        two_step.register_failure(db, user)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Die code klopt niet. Kijk of de tijd op je telefoon goed staat.")
+    two_step.clear_failures(user)
     _start_session(db, user, response)
-    return {"username": user.username}
+    return {"username": user.username, "recovery_codes_left": two_step.recovery_codes_left(user)}
 
 
 @router.post("/logout")
@@ -251,8 +280,7 @@ def use_link(request: Request, body: UseLinkRequest, response: Response, db: Ses
     db.execute(delete(UserSession).where(UserSession.user_id == user.id))  # log out old sessions
     db.commit()
     log.info("Password chosen via one-time link for %s", user.username)
-    _start_session(db, user, response)
-    return {"username": user.username}
+    return _finish_login(db, user, response)
 
 
 @router.post("/owner-reset")
@@ -270,6 +298,8 @@ def owner_reset(request: Request, body: OwnerResetRequest, response: Response, d
     if owner is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Er is nog geen eigenaarsaccount.")
     owner.password_hash = hash_password(body.new_password)
+    two_step.switch_off(owner)       # lost phone and recovery codes: this is the way back in
+    two_step.clear_failures(owner)
     db.execute(delete(UserSession).where(UserSession.user_id == owner.id))
     db.commit()
     log.info("Owner password reset with OWNER_RESET_CODE")
@@ -280,3 +310,74 @@ def owner_reset(request: Request, body: OwnerResetRequest, response: Response, d
 @router.get("/owner-reset")
 def owner_reset_available() -> dict:
     return {"enabled": len(get_settings().owner_reset_code) >= 16}
+
+
+# --- Two-step verification (Instellingen) ---------------------------------------------------
+
+def _check_password(user: User, password: str) -> None:
+    if not verify_password(password, user.password_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Je wachtwoord klopt niet.")
+
+
+@router.get("/two-step")
+def two_step_status(user: User = Depends(get_current_user)) -> dict:
+    return {"enabled": user.totp_enabled, "recovery_codes_left": two_step.recovery_codes_left(user)}
+
+
+@router.post("/two-step/setup")
+@limiter.limit("5/minute")
+def two_step_setup(request: Request, body: PasswordConfirm, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)) -> dict:
+    """Step 1: a new key for the authenticator app (shown as a QR code). Not active yet."""
+    if user.totp_enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Tweestapsverificatie staat al aan.")
+    _check_password(user, body.password)
+    secret = two_step.start_setup(user)
+    db.commit()
+    return {"secret": secret, "uri": totp.provisioning_uri(secret, user.email or user.username)}
+
+
+@router.post("/two-step/enable")
+@limiter.limit("10/minute")
+def two_step_enable(request: Request, body: CodeConfirm, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)) -> dict:
+    """Step 2: the first code from the app proves it works. Returns the recovery codes (shown once)."""
+    if user.totp_enabled or not user.totp_secret:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Begin opnieuw met 'Tweestapsverificatie aanzetten'.")
+    if not two_step.check_code(user, body.code):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Die code klopt niet. Kijk of de tijd op je telefoon goed staat.")
+    user.totp_enabled = True
+    codes = two_step.new_recovery_codes(user)
+    db.commit()
+    log.info("Two-step verification switched on for %s", user.username)
+    return {"enabled": True, "recovery_codes": codes}
+
+
+@router.post("/two-step/disable")
+@limiter.limit("5/minute")
+def two_step_disable(request: Request, body: PasswordAndCode, user: User = Depends(get_current_user),
+                     db: Session = Depends(get_db)) -> dict:
+    if not user.totp_enabled:
+        return {"enabled": False}
+    _check_password(user, body.password)
+    if not two_step.check_code(user, body.code):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Die code klopt niet.")
+    two_step.switch_off(user)
+    db.commit()
+    log.info("Two-step verification switched off for %s", user.username)
+    return {"enabled": False}
+
+
+@router.post("/two-step/recovery-codes")
+@limiter.limit("5/minute")
+def two_step_new_codes(request: Request, body: PasswordAndCode, user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)) -> dict:
+    """Ten fresh recovery codes; the old ones stop working."""
+    if not user.totp_enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Tweestapsverificatie staat uit.")
+    _check_password(user, body.password)
+    if not two_step.check_code(user, body.code):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Die code klopt niet.")
+    codes = two_step.new_recovery_codes(user)
+    db.commit()
+    return {"recovery_codes": codes}

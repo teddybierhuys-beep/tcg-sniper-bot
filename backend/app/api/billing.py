@@ -92,10 +92,14 @@ async def webhook(request: Request, db: Session = Depends(get_db)):
 
 # ---------- AVG/GDPR: a business can take its data along, and delete its account ----------
 
+# Secrets that never leave the database, not even in a business's own export.
+SECRET_COLUMNS = {"password_hash", "token_encrypted", "totp_secret", "recovery_codes", "totp_last_step"}
+
+
 def _row(obj) -> dict:
     out = {}
     for attr in sa_inspect(obj).mapper.column_attrs:
-        if attr.key in ("password_hash", "token_encrypted"):
+        if attr.key in SECRET_COLUMNS:
             continue
         v = getattr(obj, attr.key)
         out[attr.key] = v.isoformat() if isinstance(v, datetime) else (v.value if hasattr(v, "value") else v)

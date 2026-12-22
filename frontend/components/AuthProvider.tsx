@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 export type AuthStatus = {
   setup_required: boolean; authenticated: boolean; username: string | null; is_owner?: boolean; simple_mode?: boolean;
   workspace_name?: string | null; is_platform_admin?: boolean; has_access?: boolean; signup_enabled?: boolean;
-  needs_terms?: boolean; terms_version?: string | null;
+  needs_terms?: boolean; terms_version?: string | null; two_step_enabled?: boolean;
 };
 
 type AuthContextValue = {

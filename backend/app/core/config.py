@@ -18,6 +18,13 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     session_cookie_name: str = "ps_session"
     login_rate_limit: str = "5/minute"
+    # Header with the visitor's real IP address, set by the proxy in front of the app (Cloudflare on
+    # Render). Only trust a header that the proxy always overwrites. Empty = the connection's address.
+    client_ip_header: str = "True-Client-IP"
+    # After this many wrong passwords or codes in a row an account is locked for a while, also
+    # when the attempts come from many different addresses.
+    login_max_failures: int = 10
+    login_lock_minutes: int = 15
     # Hours a one-time "choose your password" link stays valid.
     login_link_hours: int = 72
     # Forgotten owner password: set OWNER_RESET_CODE (at least 16 characters) in the hosting dashboard,

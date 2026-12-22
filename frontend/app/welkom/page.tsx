@@ -6,6 +6,7 @@ import { Crosshair } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { Alert, Button, Input } from "@/components/ui";
 import { api } from "@/lib/api";
+import { TwoStepCodeForm } from "@/components/security/TwoStepCodeForm";
 
 /** One-time link page: the person chooses their own password. The code sits after the # in the
  *  link, so it never ends up in server logs. */
@@ -18,6 +19,7 @@ export default function WelcomePage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [ticket, setTicket] = useState<string | null>(null);   // new password saved; 2-step code still needed
 
   useEffect(() => {
     const c = window.location.hash.replace(/^#/, "");
@@ -41,8 +43,13 @@ export default function WelcomePage() {
     }
     setBusy(true);
     try {
-      await api("/api/auth/link", { method: "POST", body: JSON.stringify({ token: code, new_password: password }) });
+      const r = await api<{ two_step_required?: boolean; ticket?: string }>("/api/auth/link",
+        { method: "POST", body: JSON.stringify({ token: code, new_password: password }) });
       history.replaceState(null, "", "/welkom");  // the code is used up; drop it from the address bar
+      if (r.two_step_required && r.ticket) {   // two-step verification is on: the code is still needed
+        setTicket(r.ticket);
+        return;
+      }
       await refresh();
       router.replace("/");
     } catch (err) {
@@ -50,6 +57,18 @@ export default function WelcomePage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (ticket) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <div className="w-full max-w-sm space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+          <h1 className="text-lg font-bold">Wachtwoord opgeslagen</h1>
+          <TwoStepCodeForm ticket={ticket} onDone={async () => { await refresh(); router.replace("/"); }}
+            onCancel={() => router.replace("/login")} />
+        </div>
+      </div>
+    );
   }
 
   return (

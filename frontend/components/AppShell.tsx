@@ -10,6 +10,7 @@ import { NAV_ITEMS, SIMPLE_NAV } from "@/lib/navigation";
 import { LegalLinks, TermsGate } from "@/components/TermsGate";
 import { OnboardingTour, tourSeen } from "@/components/OnboardingTour";
 import { helpHref, preferredLang } from "@/lib/lang";
+import { SecurityNotice } from "@/components/security/SecurityNotice";
 
 function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simple: boolean; admin: boolean }) {
   const pathname = usePathname();
@@ -154,6 +155,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <LogOut size={16} aria-hidden /> Log out
           </button>
         </header>
+        <SecurityNotice />
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
         <footer className="mx-auto w-full max-w-7xl space-y-1 px-4 pb-6 text-xs text-zinc-500 sm:px-6">
           <p>LootTracker geeft informatie, geen advies. Prijzen, voorraad en winst kunnen afwijken: controleer ze zelf voordat je koopt.</p>

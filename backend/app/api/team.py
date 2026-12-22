@@ -12,7 +12,7 @@ from app.core.security import hash_password
 from app.database.session import get_db
 from app.database.tenancy import scoped
 from app.models import User, UserSession
-from app.services import plans, telegram
+from app.services import plans, telegram, two_step
 
 router = APIRouter(prefix="/api", tags=["team"])
 
@@ -28,7 +28,7 @@ def require_owner(user: User = Depends(get_current_user)) -> User:
 def _out(u: User, me: User | None = None) -> dict:
     return {"id": u.id, "username": u.username, "is_owner": u.is_owner, "simple_mode": u.simple_mode,
             "telegram_chat_id": u.telegram_chat_id, "is_me": me is not None and u.id == me.id,
-            "password_set": u.password_hash != NO_PASSWORD}
+            "password_set": u.password_hash != NO_PASSWORD, "two_step_enabled": u.totp_enabled}
 
 
 def _with_link(out: dict, token: str, expires) -> dict:
@@ -127,6 +127,22 @@ def reset_password(request: Request, user_id: int, body: PasswordReset, owner: U
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Change your own password in Settings.")
     u.password_hash = hash_password(body.new_password)
     db.execute(delete(UserSession).where(UserSession.user_id == u.id))  # log them out everywhere
+    db.commit()
+    return _out(u, owner)
+
+
+@router.delete("/team/users/{user_id}/two-step")
+@limiter.limit("10/minute")
+def reset_two_step(request: Request, user_id: int, owner: User = Depends(require_owner), db: Session = Depends(get_db)):
+    """A team member lost their phone and recovery codes: the owner switches two-step verification off
+    (and lifts a lock after wrong attempts). The person can switch it on again in Settings."""
+    u = db.get(User, user_id)
+    if u is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
+    if u.id == owner.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Change your own two-step verification in Settings.")
+    two_step.switch_off(u)
+    two_step.clear_failures(u)
     db.commit()
     return _out(u, owner)
 
