@@ -36,7 +36,8 @@ const DEVELOPER_PAGE = "https://www.whatnot.com/dashboard/developer?tab=tokens";
 
 function Steps() {
   return (
-    <ol className="list-decimal space-y-2 pl-5 text-sm">
+    <details className="text-sm"><summary className="cursor-pointer font-medium text-blue-600 dark:text-blue-400">Zo kom je aan een sleutel (6 stappen, 3 minuten)</summary>
+    <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm">
       <li>Log op je computer in op <b>whatnot.com</b> met je verkopersaccount (de eigenaar van het account, niet een moderator).</li>
       <li>
         Open de pagina voor sleutels:{" "}
@@ -48,7 +49,7 @@ function Steps() {
       <li>Zet alleen deze twee rechten aan: <b>read:orders</b> en <b>read:inventory</b>. Niets met &quot;write&quot;: de app hoeft niets te veranderen.</li>
       <li>Kopieer de sleutel. Hij begint met <code>wn_pat_tk_</code> en je ziet hem maar één keer.</li>
       <li>Plak hem hieronder en druk op <b>Koppelen</b>. Stuur de sleutel nooit via WhatsApp, mail of chat.</li>
-    </ol>
+    </ol></details>
   );
 }
 

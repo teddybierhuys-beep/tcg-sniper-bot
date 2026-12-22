@@ -150,11 +150,14 @@ def build_overview(db: Session, days: int = 30) -> dict:
     budget = budget_status(db, get_or_create_settings(db))
     counts["budget_remaining_cents"] = budget["remaining_cents"]
     counts["budget_total_cents"] = budget["total_cents"]
-    from app.services.inventory import inventory
+    from app.services.inventory import inventory, monthly
     inv = inventory(db, get_or_create_settings(db))["summary"]
     counts["units_on_hand"] = inv["units_on_hand"]
     counts["inventory_cost_cents"] = inv["cost_on_hand_cents"]
     counts["inventory_value_cents"] = inv["market_value_cents"]
+    this_month = next((m for m in monthly(db, 1) if m["month"] == now.strftime("%Y-%m")), None)
+    counts["profit_month_cents"] = this_month["realized_profit_cents"] if this_month else 0
+    counts["revenue_month_cents"] = this_month["revenue_cents"] if this_month else 0
 
     return {
         "generated_at": now.isoformat(),

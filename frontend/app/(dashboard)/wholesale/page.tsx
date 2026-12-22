@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useState, Suspense } from "react";
 import { ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
-import { Alert, Badge, Button, Card, Checkbox, EmptyState, Input, LoadError, Loading, PageHeader, Select, Textarea } from "@/components/ui";
+import { Alert, Badge, Button, Card, Checkbox, EmptyState, Input, LoadError, Loading, PageHeader, Select, Textarea, FormActions } from "@/components/ui";
 import { api, eurosToCents, formatDate, formatMoney } from "@/lib/api";
 import type { Product, Supplier } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 import { confirmAction } from "@/lib/feedback";
+import { useSearchParams } from "next/navigation";
+import { ExportButton, FilterSummary, SearchBox } from "@/components/List";
+import { matches, useSaved } from "@/lib/list";
 
 const STATUS: Record<Supplier["status"], { label: string; tone: "gray" | "blue" | "amber" | "green" | "red" }> = {
   lead: { label: "Nog benaderen", tone: "gray" }, contacted: { label: "Benaderd", tone: "blue" }, applied: { label: "Account aangevraagd", tone: "amber" },
@@ -59,10 +62,12 @@ function SupplierForm({ s, onDone }: { s?: Supplier; onDone: () => void }) {
       <Checkbox label="Nagekeken" hint="Vink dit aan als je de gegevens bij een officiële bron hebt gecontroleerd (met link)." checked={verified} onChange={(e) => setVerified(e.target.checked)} />
       <Textarea label="Notities" value={f.notes} onChange={set("notes")} />
       {error && <Alert>{error}</Alert>}
-      <div className="flex justify-end"><Button type="submit">Groothandel opslaan</Button></div>
+      <FormActions><Button type="submit">Groothandel opslaan</Button></FormActions>
     </form>
   );
 }
+
+const daysLeft = (date: string) => (new Date(`${date}T23:59:59`).getTime() - Date.now()) / 86_400_000;
 
 function QuoteForm({ s, products, onDone }: { s: Supplier; products: Product[]; onDone: () => void }) {
   const [f, setF] = useState({ product_id: "", description: "", price: "", min: "", ship: "", valid_until: "", received_at: "", resale: "unknown", notes: "" });
@@ -100,17 +105,22 @@ function QuoteForm({ s, products, onDone }: { s: Supplier; products: Product[]; 
       </div>
       <Textarea label="Notities" value={f.notes} onChange={set("notes")} />
       {error && <Alert>{error}</Alert>}
-      <div className="flex justify-end"><Button type="submit">Offerte opslaan</Button></div>
+      <FormActions><Button type="submit">Offerte opslaan</Button></FormActions>
     </form>
   );
 }
 
-export default function WholesalePage() {
+function Wholesale() {
+  const params = useSearchParams();
+  const [query, setQuery] = useSaved("groothandel-zoek", "");
+  const [status, setStatus] = useSaved("groothandel-status", "");
   const { data, error, reload } = useApi<Supplier[]>("/api/suppliers");
   const { data: products } = useApi<Product[]>("/api/products");
-  const [editing, setEditing] = useState<Supplier | "new" | null>(null);
+  const [editing, setEditing] = useState<Supplier | "new" | null>(params.has("nieuw") ? "new" : null);
   const [quoteFor, setQuoteFor] = useState<Supplier | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const found = (data ?? []).filter((s) => (!status || s.status === status) && matches(query, s.name, s.country, s.product_categories, s.notes, ...s.quotes.flatMap((q) => [q.description, q.product])));
+  const soon = (data ?? []).flatMap((s) => s.quotes.filter((q) => !q.expired && q.valid_until && daysLeft(q.valid_until) <= 7).map((q) => ({ s, q })));
   return (
     <div className="space-y-5">
       <PageHeader title="Groothandels"
@@ -120,9 +130,24 @@ export default function WholesalePage() {
       {error && <LoadError text={error} retry={reload} />}
       {!data && !error && <Loading />}
       {msg && <Alert>{msg}</Alert>}
-      {data && data.length === 0 && <EmptyState>Nog geen groothandels. Voeg er een toe die je wilt benaderen.</EmptyState>}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {data?.map((s) => (
+      {data && data.length === 0 && <EmptyState action={<Button onClick={() => setEditing("new")}>Eerste groothandel toevoegen</Button>}>Nog geen groothandels. Voeg er een toe die je wilt benaderen.</EmptyState>}
+      {soon.length > 0 && <Alert kind="info">{soon.length === 1 ? "Eén offerte verloopt" : `${soon.length} offertes verlopen`} binnen een week: {soon.map(({ s, q }) => `${q.description} van ${s.name} (${formatDate(q.valid_until)})`).join(", ")}.</Alert>}
+      {data && data.length > 0 && <>
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchBox value={query} onChange={setQuery} placeholder="Naam, product of offerte…" className="w-full sm:w-64" />
+          <div className="min-w-36 flex-1 sm:w-48 sm:flex-none"><Select aria-label="Filter op status" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">Elke status</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </Select></div>
+          <div className="hidden flex-1 sm:block" />
+          <ExportButton name="groothandels" rows={found} columns={[
+            ["Naam", (s) => s.name], ["Land", (s) => s.country], ["Status", (s) => STATUS[s.status].label], ["Website", (s) => s.website], ["E-mail", (s) => s.contact_email], ["Telefoon", (s) => s.contact_phone],
+            ["Minimale bestelling", (s) => s.minimum_order], ["Verzending", (s) => s.shipping_conditions], ["Offertes", (s) => s.quotes.map((q) => `${q.description}: ${formatMoney(q.unit_price_cents)}`).join(" | ")], ["Notities", (s) => s.notes]]} />
+        </div>
+        <FilterSummary shown={found.length} total={data.length} one="groothandel" many="groothandels" clear={query || status ? () => { setQuery(""); setStatus(""); } : undefined} />
+        {!found.length && <EmptyState>Geen groothandels met deze filters.</EmptyState>}
+      </>}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {found.map((s) => (
           <Card key={s.id}>
             <div className="flex items-start gap-2">
               <div className="flex-1">
@@ -145,7 +170,7 @@ export default function WholesalePage() {
               {s.product_categories && <><dt className="text-zinc-500">Producten</dt><dd>{s.product_categories}</dd></>}
               {s.minimum_order && <><dt className="text-zinc-500">Minimale bestelling</dt><dd>{s.minimum_order}</dd></>}
               {s.shipping_conditions && <><dt className="text-zinc-500">Verzending</dt><dd>{s.shipping_conditions}</dd></>}
-              {(s.contact_email || s.contact_phone) && <><dt className="text-zinc-500">Contact</dt><dd>{[s.contact_email, s.contact_phone].filter(Boolean).join(" · ")}</dd></>}
+              {(s.contact_email || s.contact_phone) && <><dt className="text-zinc-500">Contact</dt><dd className="flex flex-wrap gap-x-3">{s.contact_email && <a className="text-blue-600 hover:underline dark:text-blue-400" href={`mailto:${s.contact_email}`}>{s.contact_email}</a>}{s.contact_phone && <a className="text-blue-600 hover:underline dark:text-blue-400" href={`tel:${s.contact_phone.replace(/[^\d+]/g, "")}`}>{s.contact_phone}</a>}</dd></>}
               <dt className="text-zinc-500">Bron</dt><dd>{s.source_url ? <a className="underline" href={s.source_url} target="_blank" rel="noopener noreferrer">link</a> : "geen"}{s.last_verified_at ? ` · nagekeken ${formatDate(s.last_verified_at)}` : ""}</dd>
             </dl>
             {s.notes && <p className="mt-2 rounded-md bg-zinc-50 p-2 text-sm dark:bg-zinc-950/50">{s.notes}</p>}
@@ -161,7 +186,7 @@ export default function WholesalePage() {
                       <div className="flex-1">
                         <span className="font-medium">{q.description}</span>{q.product && <span className="text-xs text-zinc-500"> · {q.product}</span>}
                         <div className="text-xs text-zinc-500">
-                          {formatMoney(q.unit_price_cents)} per stuk{q.minimum_quantity ? ` · minimaal ${q.minimum_quantity}` : ""}{q.shipping_cents != null ? ` · verzending ${formatMoney(q.shipping_cents)}` : ""}
+                          {formatMoney(q.unit_price_cents)} per stuk{q.minimum_quantity ? ` · minimaal ${q.minimum_quantity} (samen ${formatMoney(q.unit_price_cents * q.minimum_quantity + (q.shipping_cents ?? 0))})` : ""}{q.shipping_cents != null ? ` · verzending ${formatMoney(q.shipping_cents)}` : ""}
                           {q.valid_until ? ` · geldig tot ${formatDate(q.valid_until)}` : ""}{q.expired ? " (verlopen)" : ""}
                           {" · doorverkopen "}{q.resale_permitted == null ? "onbekend" : q.resale_permitted ? "mag" : "mag niet"}
                         </div>
@@ -183,3 +208,11 @@ export default function WholesalePage() {
   );
 }
 
+function FromLink() {
+  // Opened from the search window: another link starts the page afresh.
+  return <Wholesale key={useSearchParams().toString()} />;
+}
+
+export default function WholesalePage() {
+  return <Suspense fallback={<Loading />}><FromLink /></Suspense>;
+}

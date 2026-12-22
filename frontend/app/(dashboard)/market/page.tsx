@@ -2,14 +2,16 @@
 
 import { SaturationPanel } from "@/components/intel/SaturationPanel";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { ExternalLink, RefreshCw, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
-import { Alert, Badge, Button, DemoBadge, EmptyState, Input, LoadError, Loading, PageHeader, Select, Table } from "@/components/ui";
-import { api, eurosToCents, formatDate, formatMoney, formatPct, timeAgo } from "@/lib/api";
+import { Alert, Badge, Button, DemoBadge, EmptyState, Input, LoadError, Loading, PageHeader, Select, Table, Checkbox } from "@/components/ui";
+import { api, eurosToCents, formatDate, formatMoney, formatPct, timeAgo, isoToLocalInput, parseTime } from "@/lib/api";
 import type { MarketSummary } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
-import { confirmAction } from "@/lib/feedback";
+import { confirmAction, toast } from "@/lib/feedback";
+import { ExportButton, FilterSummary, SearchBox, SortSelect, SortTh } from "@/components/List";
+import { excelDate, inEuros, matches, useSaved, useSort } from "@/lib/list";
 
 type Row = MarketSummary & { product_id: number; product: string; language: string; is_monitored: boolean; is_demo: boolean };
 type Obs = { id: number; source: string; kind: string; price_cents: number; shipping_cents: number | null; currency: string;
@@ -20,8 +22,13 @@ type Sources = { ebay_browse_configured: boolean; notes: Record<string, string> 
 
 const SOURCE_LABEL: Record<string, string> = { cardmarket: "Cardmarket", ebay: "eBay", ebay_browse: "eBay (API)", vinted: "Vinted", marktplaats: "Marktplaats", other: "Anders" };
 
+const LAST_SOURCE = "lt-last-source";
+function lastSource(): string {
+  try { return localStorage.getItem(LAST_SOURCE) ?? "cardmarket"; } catch { return "cardmarket"; }
+}
+
 function AddObservation({ productId, onAdded }: { productId: number; onAdded: () => void }) {
-  const [f, setF] = useState({ source: "cardmarket", kind: "completed_sale", price: "", shipping: "", date: new Date().toISOString().slice(0, 10), url: "", country: "" });
+  const [f, setF] = useState({ source: lastSource(), kind: "completed_sale", price: "", shipping: "", date: isoToLocalInput(new Date().toISOString()).slice(0, 10), url: "", country: "" });
   const [error, setError] = useState<string | null>(null);
   return (
     <form className="space-y-2 rounded-lg border border-dashed border-zinc-300 p-3 dark:border-zinc-700" onSubmit={async (e) => {
@@ -33,7 +40,8 @@ function AddObservation({ productId, onAdded }: { productId: number; onAdded: ()
           source: f.source, kind: f.kind, price_cents: price, shipping_cents: ship, url: f.url || null,
           country: f.country ? f.country.toUpperCase() : null, // Midday on the chosen day, but never later than now.
           observed_at: new Date(Math.min(new Date(f.date + "T12:00:00").getTime(), Date.now())).toISOString() }) });
-        setF({ ...f, price: "", shipping: "", url: "" }); setError(null); onAdded();
+        setF({ ...f, price: "", shipping: "", url: "" }); setError(null); toast("Prijs toegevoegd."); onAdded();
+        try { localStorage.setItem(LAST_SOURCE, f.source); } catch { /* private mode */ }
       } catch (err) { setError(err instanceof Error ? err.message : "Opslaan is niet gelukt"); }
     }}>
       <div className="text-sm font-medium">Voeg een prijs toe die je hebt gezien</div>
@@ -46,7 +54,7 @@ function AddObservation({ productId, onAdded }: { productId: number; onAdded: ()
           <option value="asking">Vraagprijs (te koop)</option>
         </Select>
         <Input label="Prijs (€)" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} inputMode="decimal" required />
-        <Input label={f.kind === "completed_sale" ? "Verkocht op" : "Gezien op"} type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
+        <Input label={f.kind === "completed_sale" ? "Verkocht op" : "Gezien op"} type="date" max={isoToLocalInput(new Date().toISOString()).slice(0, 10)} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} required />
       </div>
       <div className="grid gap-2 sm:grid-cols-[1fr_8rem_6rem]">
         <Input label="Link (mag leeg)" type="url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} />
@@ -124,10 +132,18 @@ function DetailView({ productId, sources, onChanged }: { productId: number; sour
 }
 
 export default function MarketPage() {
-  const [days, setDays] = useState("30");
+  const [days, setDays] = useSaved("markt-periode", "30");
+  const [query, setQuery] = useSaved("markt-zoek", "");
+  const [missing, setMissing] = useState(false);
   const { data, error, reload } = useApi<Row[]>(`/api/market?days=${days}`);
   const { data: sources } = useApi<Sources>("/api/market/sources");
   const [open, setOpen] = useState<Row | null>(null);
+  const without = (data ?? []).filter((r) => !r.completed_sales).length;
+  const found = useMemo(() => (data ?? []).filter((r) => (!missing || !r.completed_sales) && matches(query, r.product, r.language)), [data, query, missing]);
+  const [rows, sort] = useSort("markt", found, {
+    product: (r) => r.product, sold: (r) => r.completed_sales?.median_cents, count: (r) => r.completed_sales?.count ?? 0, asking: (r) => r.asking?.lowest_cents,
+    ads: (r) => r.latest_listing_stats?.listing_count ?? r.asking?.count ?? 0, swing: (r) => r.completed_sales?.volatility_pct, last: (r) => (r.last_observation_at ? parseTime(r.last_observation_at).getTime() : null),
+  });
   return (
     <div className="space-y-5">
       <PageHeader title="Marktprijzen"
@@ -144,11 +160,24 @@ export default function MarketPage() {
       {error && <LoadError text={error} retry={reload} />}
       {!data && !error && <Loading />}
       {data && data.length === 0 && <EmptyState>Nog geen producten.</EmptyState>}
-      {data && data.length > 0 && (
+      {data && data.length > 0 && <>
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchBox value={query} onChange={setQuery} placeholder="Product…" className="w-full sm:w-64" />
+          <SortSelect sort={sort} options={[["sold", true, "Hoogste prijs"], ["count", true, "Meeste verkopen"], ["last", false, "Langst niet bijgewerkt"], ["product", false, "Naam A-Z"]]} />
+          <div className="hidden flex-1 sm:block" />
+          <ExportButton name="marktprijzen" rows={rows} columns={[
+            ["Product", (r) => r.product], ["Taal", (r) => r.language], ["Verkocht voor (midden)", (r) => inEuros(r.completed_sales?.median_cents)], ["Gemiddeld", (r) => inEuros(r.completed_sales?.average_cents)],
+            ["Verkopen", (r) => r.completed_sales?.count ?? 0], ["Laagste vraagprijs", (r) => inEuros(r.asking?.lowest_cents)], ["Schommeling %", (r) => r.completed_sales?.volatility_pct],
+            ["Laatst bekend", (r) => (r.last_observation_at ? excelDate(r.last_observation_at) : "")]]} />
+        </div>
+        {without > 0 && <Checkbox label={`Alleen producten zonder verkoopprijs (${without})`} checked={missing} onChange={(e) => setMissing(e.target.checked)} />}
+        <FilterSummary shown={rows.length} total={data.length} one="product" many="producten" clear={query || missing ? () => { setQuery(""); setMissing(false); } : undefined} />
+      </>}
+      {rows.length > 0 && (
         <Table>
-          <thead><tr><th>Product</th><th className="text-right">Verkocht voor</th><th>Verkopen</th><th className="text-right">Laagste vraagprijs</th><th>Advertenties</th><th>Schommeling</th><th>Bronnen</th><th>Laatst bekend</th></tr></thead>
+          <thead><tr><SortTh by="product" sort={sort}>Product</SortTh><SortTh by="sold" sort={sort} right>Verkocht voor</SortTh><SortTh by="count" sort={sort}>Verkopen</SortTh><SortTh by="asking" sort={sort} right>Laagste vraagprijs</SortTh><SortTh by="ads" sort={sort}>Advertenties</SortTh><SortTh by="swing" sort={sort}>Schommeling</SortTh><th>Bronnen</th><SortTh by="last" sort={sort}>Laatst bekend</SortTh></tr></thead>
           <tbody>
-            {data.map((r) => (
+            {rows.map((r) => (
               <tr key={r.product_id} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") setOpen(r); }} onClick={() => setOpen(r)} className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                 <td><div className="flex items-center gap-1.5 font-medium">{(r.is_demo || r.includes_demo) && <DemoBadge />}{r.product}</div><div className="text-xs text-zinc-500">{r.language}</div></td>
                 <td className="text-right font-semibold tabular-nums">{formatMoney(r.completed_sales?.median_cents)}</td>

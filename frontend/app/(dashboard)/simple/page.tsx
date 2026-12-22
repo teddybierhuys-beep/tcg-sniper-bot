@@ -6,10 +6,13 @@ import { Bell, ExternalLink, Rocket, ShoppingBag, Sparkles, Store, Zap } from "l
 import { useAuth } from "@/components/AuthProvider";
 import { ProductFinder } from "@/components/products/ProductFinder";
 import { WhatnotCard } from "@/components/simple/WhatnotCard";
-import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, LoadError, Loading, Select, Table } from "@/components/ui";
+import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, LoadError, Loading, Select, Table, Amount } from "@/components/ui";
 import { api, centsToEuros, eurosToCents, formatMoney, formatPct, parseTime, timeAgo } from "@/lib/api";
 import { useApi, useAutoRefresh } from "@/lib/useApi";
 import { toast } from "@/lib/feedback";
+import { SearchBox, SectionLinks } from "@/components/List";
+import { matches, useHashScroll } from "@/lib/list";
+import { alertsChanged } from "@/components/Alerts";
 
 type Fees = { commission_pct: number; processing_pct: number; processing_fixed_cents: number };
 type IntertoysState = {
@@ -131,7 +134,7 @@ function WhatnotCalculator({ fees, packaging }: { fees: Fees; packaging: number 
   const s = eurosToCents(sell);
   const r = b !== null && !Number.isNaN(b) ? whatnotCalc(b, s !== null && !Number.isNaN(s) ? s : 0, fees, packaging) : null;
   return (
-    <Card title="Whatnot-rekenaar" subtitle={`Kosten: ${formatPct(fees.commission_pct)} commissie + ${formatPct(fees.processing_pct)} + ${formatMoney(fees.processing_fixed_cents)} per bestelling, ${formatMoney(packaging)} verpakking.`}>
+    <Card id="rekenaar" title="Whatnot-rekenaar" subtitle={`Kosten: ${formatPct(fees.commission_pct)} commissie + ${formatPct(fees.processing_pct)} + ${formatMoney(fees.processing_fixed_cents)} per bestelling, ${formatMoney(packaging)} verpakking.`}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label="Inkoopprijs per stuk (€)" inputMode="decimal" value={buy} onChange={(e) => setBuy(e.target.value)} placeholder="45,00" />
         <Input label="Verkoopprijs op Whatnot (€)" inputMode="decimal" value={sell} onChange={(e) => setSell(e.target.value)} placeholder="65,00" />
@@ -144,7 +147,7 @@ function WhatnotCalculator({ fees, packaging }: { fees: Fees; packaging: number 
             <dt className="text-zinc-500">Whatnot-kosten</dt><dd>{formatMoney(r.feeCents)}</dd>
             <dt className="text-zinc-500">Je krijgt uitbetaald</dt><dd>{formatMoney(r.payout)}</dd>
             <dt className="text-zinc-500">Winst per stuk</dt>
-            <dd className={`text-lg font-semibold ${r.profit >= 0 ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>{formatMoney(r.profit)}</dd>
+            <dd className="text-lg font-semibold"><Amount cents={r.profit} /> {b! > 0 && <span className="text-sm font-normal text-zinc-500">({formatPct(r.profit / b! * 100)} van je inkoop)</span>}</dd>
           </>}
         </dl>
       )}
@@ -158,7 +161,7 @@ function PurchaseForm({ products, onDone }: { products: Home["products"]; onDone
   const { msg, busy, run } = useAction();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
   return (
-    <Card title="Inkoop invoeren" subtitle="Iets gekocht bij een leverancier? Zet het hier in je voorraad.">
+    <Card id="inkoop" title="Inkoop invoeren" subtitle="Iets gekocht bij een leverancier? Zet het hier in je voorraad.">
       <form className="space-y-3" onSubmit={(e) => {
         e.preventDefault();
         void run(async () => {
@@ -174,7 +177,7 @@ function PurchaseForm({ products, onDone }: { products: Home["products"]; onDone
               supplier: f.supplier || null, expected_price_cents: expected,
             }),
           });
-          setF({ product: "", name: "", qty: "1", price: "", ship: "", supplier: "", expected: "" });
+          setF({ product: "", name: "", qty: "1", price: "", ship: "", supplier: f.supplier, expected: "" });   // often several things from one supplier
           onDone();
           return `${f.qty}× ${r.product} staat in je voorraad.`;
         });
@@ -200,9 +203,15 @@ function PurchaseForm({ products, onDone }: { products: Home["products"]; onDone
   );
 }
 
+const LAST_SHOW = "lt-last-show";
+function lastShow(): string {
+  try { return sessionStorage.getItem(LAST_SHOW) ?? ""; } catch { return ""; }
+}
+
 function SoldRow({ item, onDone }: { item: StockItem; onDone: () => void }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ qty: "1", price: centsToEuros(item.expected_price_cents), show: "" });
+  // Several sales from one show: the name of the show stays filled in.
+  const [f, setF] = useState(() => ({ qty: "1", price: centsToEuros(item.expected_price_cents), show: lastShow() }));
   const { msg, busy, run } = useAction();
   return (
     <>
@@ -211,7 +220,7 @@ function SoldRow({ item, onDone }: { item: StockItem; onDone: () => void }) {
         <td className="tabular-nums">{item.remaining}</td>
         <td className="tabular-nums">{formatMoney(item.unit_cost_cents)}</td>
         <td className="tabular-nums font-medium">{formatMoney(item.break_even_cents)}</td>
-        <td className="tabular-nums">{item.expected_profit_cents === null ? "—" : formatMoney(item.expected_profit_cents)}</td>
+        <td className="tabular-nums"><Amount cents={item.expected_profit_cents} /></td>
         <td><Button variant="secondary" onClick={() => setOpen(!open)}>Verkocht</Button></td>
       </tr>
       {open && (
@@ -226,6 +235,7 @@ function SoldRow({ item, onDone }: { item: StockItem; onDone: () => void }) {
                   method: "POST",
                   body: JSON.stringify({ lot_id: item.lot_id, quantity: Number(f.qty), sale_price_cents: price, show: f.show || null }),
                 });
+                try { sessionStorage.setItem(LAST_SHOW, f.show); } catch { /* private mode */ }
                 setOpen(false);
                 onDone();
                 const done = `Verkoop opgeslagen. Whatnot-kosten ${formatMoney(r.fees_cents)}, winst ${formatMoney(r.profit_cents)}.`;
@@ -252,8 +262,8 @@ function FeesEditor({ fees, onDone }: { fees: Fees; onDone: () => void }) {
   return (
     <details className="rounded-xl border border-zinc-200 bg-white p-4 text-sm dark:border-zinc-800 dark:bg-zinc-900">
       <summary className="cursor-pointer font-medium">Whatnot-kosten aanpassen</summary>
-      <p className="mt-2 text-xs text-zinc-500">Standaard: 8% commissie, 2,9% + €0,30 betaalkosten (whatnot.com, december 2026). Kijk op je eigen uitbetaling of dit klopt.</p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+      <p className="mt-2 text-xs text-zinc-500">Standaard: 8% commissie, 2,9% + € 0,30 betaalkosten (whatnot.com, december 2026). Kijk op je eigen uitbetaling of dit klopt.</p>
+      <div className="mt-3 grid items-end gap-3 sm:grid-cols-3">
         <Input label="Commissie %" inputMode="decimal" value={f.c} onChange={(e) => setF({ ...f, c: e.target.value })} />
         <Input label="Betaalkosten %" inputMode="decimal" value={f.p} onChange={(e) => setF({ ...f, p: e.target.value })} />
         <Input label="Vast per bestelling €" inputMode="decimal" value={f.x} onChange={(e) => setF({ ...f, x: e.target.value })} />
@@ -277,7 +287,9 @@ export default function SimplePage() {
   const { status } = useAuth();
   const { data, error, reload } = useApi<Home>("/api/simple/home");
   const release = useAction();
+  const [query, setQuery] = useState("");
   useAutoRefresh(reload);
+  useHashScroll(Boolean(data));
   useEffect(() => { document.title = "Start · LootTracker"; }, []);
   const it = data?.intertoys;
   const releaseUntil = it?.release_mode_until ? parseTime(it.release_mode_until) : null;
@@ -304,6 +316,8 @@ export default function SimplePage() {
       </div>
       {release.msg && <Alert kind={release.msg.kind}>{release.msg.text}</Alert>}
       {releaseOn && <Alert kind="info">Release-modus staat aan tot {releaseUntil?.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}. Gevolgde producten worden extra vaak gecheckt.</Alert>}
+
+      <SectionLinks items={[["voorraad", "Mijn voorraad"], ["inkoop", "Inkoop invoeren"], ["volgen", "Product volgen"], ["rekenaar", "Rekenaar"], ["whatnot", "Whatnot"], ["meldingen", "Meldingen"]]} />
 
       {!data.telegram.my_chat_id && (
         <Alert kind="info">
@@ -341,7 +355,7 @@ export default function SimplePage() {
 
       <ProductFinder renderPage={(p) => <NewPage key={p.id} page={p} onDone={() => void reload()} />} />
 
-      <Card title="Product volgen" subtitle="Plak de link van een productpagina. Je krijgt een melding zodra het op voorraad komt."
+      <Card id="volgen" title="Product volgen" subtitle="Plak de link van een productpagina. Je krijgt een melding zodra het op voorraad komt."
         action={<Bell size={18} className="text-zinc-400" aria-hidden />}>
         <WatchLink onDone={() => void reload()} />
         {it?.ready && <p className="mt-3 text-xs text-zinc-500">Intertoys: {it.watched} {it.watched === 1 ? "product" : "producten"} gevolgd.{it.last_error && ` Laatste probleem: ${it.last_error}`}</p>}
@@ -356,23 +370,24 @@ export default function SimplePage() {
         </Card>
       )}
 
-      <WhatnotCard onSynced={reload} />
-
       <WhatnotCalculator fees={data.whatnot_fees} packaging={data.packaging_cents} />
 
-      <Card title="Voorraad voor je show" subtitle={`${data.stock_units} stuks, ingekocht voor ${formatMoney(data.stock_cost_cents)}. "Minimaal" is de laagste Whatnot-prijs zonder verlies.`}
+      <Card id="voorraad" title="Voorraad voor je show" subtitle={`${data.stock_units} stuks, ingekocht voor ${formatMoney(data.stock_cost_cents)}. "Minimaal" is de laagste Whatnot-prijs zonder verlies.`}
         action={<ShoppingBag size={18} className="text-zinc-400" aria-hidden />}>
-        {data.stock.length === 0 ? <EmptyState>Nog geen voorraad. Voer hieronder je eerste inkoop in.</EmptyState> : (
+        {data.stock.length > 5 && <SearchBox value={query} onChange={setQuery} placeholder="Zoek in je voorraad…" className="mb-3" />}
+        {data.stock.length === 0 ? <EmptyState action={<a className="font-medium text-blue-600 underline dark:text-blue-400" href="#inkoop">Inkoop invoeren</a>}>Nog geen voorraad. Voer hieronder je eerste inkoop in.</EmptyState> : (
           <Table>
             <thead><tr><th>Product</th><th>Stuks</th><th>Inkoop</th><th>Minimaal</th><th>Verw. winst</th><th /></tr></thead>
-            <tbody>{data.stock.map((s) => <SoldRow key={s.lot_id} item={s} onDone={() => void reload()} />)}</tbody>
+            <tbody>{data.stock.filter((s) => matches(query, s.product, s.supplier)).map((s) => <SoldRow key={s.lot_id} item={s} onDone={() => void reload()} />)}</tbody>
           </Table>
         )}
       </Card>
 
       <PurchaseForm products={data.products} onDone={() => void reload()} />
 
-      <Card title="Laatste meldingen" action={<Store size={18} className="text-zinc-400" aria-hidden />}>
+      <div id="whatnot" className="scroll-mt-20"><WhatnotCard onSynced={reload} /></div>
+
+      <Card id="meldingen" title="Laatste meldingen" action={data.alerts.length > 0 ? <Button variant="secondary" className="px-2! py-1! text-xs" onClick={() => void api("/api/notifications/read-all", { method: "POST" }).then(() => { alertsChanged(); toast("Alles staat op gelezen."); })}>Alles gelezen</Button> : <Store size={18} className="text-zinc-400" aria-hidden />}>
         {data.alerts.length === 0 ? <EmptyState>Nog geen meldingen.</EmptyState> : (
           <ul className="space-y-2 text-sm">
             {data.alerts.map((a) => (

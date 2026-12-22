@@ -1,19 +1,29 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Plus, Settings2, Trash2 } from "lucide-react";
+import { CopyButton, ExportButton, SearchBox, SortSelect, SortTh } from "@/components/List";
 import { Modal } from "@/components/Modal";
 import { ProductForm } from "@/components/products/ProductForm";
 import { ShopLinks } from "@/components/products/ShopLinks";
 import { Identifiers } from "@/components/products/Identifiers";
 import { Alert, Badge, Button, DemoBadge, EmptyState, Input, LoadError, Loading, PageHeader, Select, Table } from "@/components/ui";
-import { api, formatMoney } from "@/lib/api";
+import { api, categoryLabel, formatMoney } from "@/lib/api";
 import { LANGUAGES, type Category, type PokemonSet, type Product, type Shop } from "@/lib/types";
 import { useAuth } from "@/components/AuthProvider";
 import { useApi, useSettled } from "@/lib/useApi";
 import { confirmAction, toast } from "@/lib/feedback";
+import { excelDate, inEuros, useSaved, useSort } from "@/lib/list";
 
 type Tab = "details" | "shops" | "identifiers";
+
+/** A small photo in front of the name. Hides itself when the link no longer works. */
+function Thumb({ url }: { url: string }) {
+  const [broken, setBroken] = useState(false);
+  // eslint-disable-next-line @next/next/no-img-element -- photos come from any shop, so they can't go through the image optimizer
+  return broken ? null : <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="h-9 w-9 shrink-0 rounded bg-white object-contain" />;
+}
 
 function CategoryManager({ categories, onChange }: { categories: Category[]; onChange: () => void }) {
   const [name, setName] = useState("");
@@ -23,7 +33,7 @@ function CategoryManager({ categories, onChange }: { categories: Category[]; onC
       <ul className="flex flex-wrap gap-2">
         {categories.map((c) => (
           <li key={c.id} className="flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-sm dark:border-zinc-700">
-            {c.name}
+            {categoryLabel(c.name)}
             {!c.is_builtin && (
               <button aria-label={`${c.name} verwijderen`} className="text-zinc-400 hover:text-red-600" onClick={async () => {
                 try { await api(`/api/categories/${c.id}`, { method: "DELETE" }); setError(null); onChange(); }
@@ -46,14 +56,15 @@ function CategoryManager({ categories, onChange }: { categories: Category[]; onC
   );
 }
 
-export default function ProductsPage() {
+function Products() {
+  const params = useSearchParams();
   const admin = Boolean(useAuth().status?.is_platform_admin);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useSaved("producten-zoek", "");
   const search = useSettled(q.trim());
-  const [setFilter, setSetFilter] = useState("");
-  const [catFilter, setCatFilter] = useState("");
-  const [langFilter, setLangFilter] = useState("");
-  const [monFilter, setMonFilter] = useState("");
+  const [setFilter, setSetFilter] = useSaved("producten-set", "");
+  const [catFilter, setCatFilter] = useSaved("producten-type", "");
+  const [langFilter, setLangFilter] = useSaved("producten-taal", "");
+  const [monFilter, setMonFilter] = useSaved("producten-volgen", "");
 
   const query = useMemo(() => {
     const p = new URLSearchParams();
@@ -70,7 +81,7 @@ export default function ProductsPage() {
   const { data: categories, reload: reloadCats } = useApi<Category[]>("/api/categories");
   const { data: shops } = useApi<Shop[]>("/api/shops");
 
-  const [openId, setOpenId] = useState<number | "new" | null>(null);
+  const [openId, setOpenId] = useState<number | "new" | null>(params.has("nieuw") ? "new" : Number(params.get("open")) || null);
   const [tab, setTab] = useState<Tab>("details");
   const [showTypes, setShowTypes] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -95,6 +106,10 @@ export default function ProductsPage() {
     }
   }
 
+  const [rows, sort] = useSort("producten", products ?? [], {
+    name: (p) => p.name, set: (p) => p.set_code, type: (p) => (p.category_name ? categoryLabel(p.category_name) : null), language: (p) => p.language,
+    target: (p) => p.target_price_cents, priority: (p) => -p.priority, shops: (p) => p.watchlists.length, watched: (p) => Number(p.is_monitored),
+  });
   const ready = sets && categories && shops;
   const filtered = Boolean(q || setFilter || catFilter || langFilter || monFilter);
   const clearFilters = () => { setQ(""); setSetFilter(""); setCatFilter(""); setLangFilter(""); setMonFilter(""); };
@@ -111,14 +126,14 @@ export default function ProductsPage() {
       />
 
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-5 [&>:first-child]:col-span-2 lg:[&>:first-child]:col-span-1">
-        <Input label="" type="search" aria-label="Zoeken" placeholder="Naam, EAN of omschrijving…" maxLength={100} value={q} onChange={(e) => setQ(e.target.value)} />
+        <SearchBox value={q} onChange={setQ} placeholder="Naam, EAN of omschrijving…" />
         <Select aria-label="Filter op set" value={setFilter} onChange={(e) => setSetFilter(e.target.value)}>
           <option value="">Alle sets</option>
           {sets?.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.language})</option>)}
         </Select>
         <Select aria-label="Filter op type" value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
           <option value="">Alle types</option>
-          {categories?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {categories?.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c.name)}</option>)}
         </Select>
         <Select aria-label="Filter op taal" value={langFilter} onChange={(e) => setLangFilter(e.target.value)}>
           <option value="">Alle talen</option>
@@ -135,33 +150,41 @@ export default function ProductsPage() {
       {!products && !error && <Loading />}
       {msg && <Alert>{msg}</Alert>}
       {products && (
-        <p className="flex items-center gap-3 text-xs text-zinc-500" role="status">
+        <div className="flex flex-wrap items-center gap-2">
+        <p className="flex flex-1 items-center gap-3 text-xs text-zinc-500" role="status">
           {products.length} {products.length === 1 ? "product" : "producten"}{filtered ? " gevonden" : ""}
           {filtered && <button onClick={clearFilters} className="font-medium text-blue-600 hover:underline dark:text-blue-400">Filters wissen</button>}
         </p>
+        <SortSelect sort={sort} options={[["name", false, "Naam A-Z"], ["priority", true, "Belangrijkste eerst"], ["target", false, "Laagste doelprijs"], ["shops", true, "Meeste winkels"]]} />
+        <ExportButton name="producten" rows={rows} columns={[
+          ["Product", (p) => p.name], ["Variant", (p) => p.variant], ["Set", (p) => p.set_name], ["Setcode", (p) => p.set_code], ["Type", (p) => (p.category_name ? categoryLabel(p.category_name) : "")],
+          ["Taal", (p) => p.language], ["EAN", (p) => p.ean], ["Releasedatum", (p) => (p.release_date ? excelDate(p.release_date) : "")], ["Doelprijs", (p) => inEuros(p.target_price_cents)],
+          ["Maximumprijs", (p) => inEuros(p.max_price_cents)], ["Verwachte verkoopprijs", (p) => inEuros(p.expected_resale_cents)], ["Prioriteit", (p) => p.priority],
+          ["Winkels", (p) => p.watchlists.map((w) => w.shop_name).join(", ")], ["Notities", (p) => p.notes]]} />
+        </div>
       )}
-      {products && products.length === 0 && <EmptyState>
+      {products && products.length === 0 && <EmptyState action={ready && <Button onClick={() => { setOpenId("new"); setTab("details"); }}>Nieuw product</Button>}>
         Geen producten gevonden. {search ? "Probeer andere woorden, zoals de set, de Pokémon of het soort doos, of klik op" : "Klik op"} “Nieuw product” om er een toe te voegen.
       </EmptyState>}
       {products && products.length > 0 && (
         <Table>
           <thead>
-            <tr><th>Product</th><th>Set</th><th>Type</th><th>Taal</th><th>EAN</th><th className="text-right">Doel / max</th><th>Prio</th><th>Winkels</th><th>Volgen</th><th></th></tr>
+            <tr><SortTh by="name" sort={sort}>Product</SortTh><SortTh by="set" sort={sort}>Set</SortTh><SortTh by="type" sort={sort}>Type</SortTh><SortTh by="language" sort={sort}>Taal</SortTh><th>EAN</th><SortTh by="target" sort={sort} right>Doel / max</SortTh><SortTh by="priority" sort={sort}>Prio</SortTh><SortTh by="shops" sort={sort}>Winkels</SortTh><SortTh by="watched" sort={sort}>Volgen</SortTh><th></th></tr>
           </thead>
           <tbody>
-            {products.map((p) => (
+            {rows.map((p) => (
               <tr key={p.id} tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) { setOpenId(p.id); setTab("details"); } }} className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40" onClick={() => { setOpenId(p.id); setTab("details"); }}>
                 <td>
-                  <div className="flex items-center gap-1.5 font-medium">{p.is_demo && <DemoBadge />}{p.name}{p.own && <Badge title="Door jou toegevoegd. Andere bedrijven zien dit niet.">eigen</Badge>}</div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-medium">{p.image_url && <Thumb url={p.image_url} />}{p.is_demo && <DemoBadge />}{p.name}{p.own && <Badge title="Door jou toegevoegd. Andere bedrijven zien dit niet.">eigen</Badge>}</div>
                   {p.variant && <div className="text-xs text-zinc-500">{p.variant}</div>}
                 </td>
                 <td className="text-xs">{p.set_code ?? "—"}</td>
-                <td className="text-xs">{p.category_name ?? "—"}</td>
+                <td className="text-xs">{p.category_name ? categoryLabel(p.category_name) : "—"}</td>
                 <td>{p.language}</td>
-                <td className="font-mono text-xs max-sm:hidden!">{p.ean ? p.ean.replace(/^0+(?=\d{13})/, "") : <span className="font-sans text-amber-600 dark:text-amber-400">ontbreekt</span>}</td>
+                <td className="font-mono text-xs max-sm:hidden!">{p.ean ? <span className="whitespace-nowrap">{p.ean.replace(/^0+(?=\d{13})/, "")}<CopyButton text={p.ean.replace(/^0+(?=\d{13})/, "")} what="EAN" /></span> : <span className="font-sans text-amber-600 dark:text-amber-400">ontbreekt</span>}</td>
                 <td className="whitespace-nowrap text-right tabular-nums">{formatMoney(p.target_price_cents)} / {formatMoney(p.max_price_cents)}</td>
                 <td className="max-sm:hidden!">{p.priority}</td>
-                <td>{p.watchlists.length}</td>
+                <td>{p.watchlists.length || <span className="text-xs text-amber-600 dark:text-amber-400">nog geen</span>}</td>
                 <td onClick={(e) => e.stopPropagation()}>
                   {p.editable ? <button onClick={() => void toggleMonitored(p)} aria-pressed={p.is_monitored}
                     className={`relative h-5 w-9 rounded-full transition ${p.is_monitored ? "bg-blue-600" : "bg-zinc-300 dark:bg-zinc-700"}`}
@@ -169,7 +192,7 @@ export default function ProductsPage() {
                     <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${p.is_monitored ? "left-4" : "left-0.5"}`} />
                   </button> : <Badge tone={p.watchlists.some((w) => w.is_active) ? "green" : "gray"}>{p.watchlists.some((w) => w.is_active) ? "gevolgd" : "niet gevolgd"}</Badge>}
                 </td>
-                <td onClick={(e) => e.stopPropagation()}>
+                <td className="phone-corner" onClick={(e) => e.stopPropagation()}>
                   {p.editable && <button onClick={() => void remove(p)} className="p-1 text-zinc-500 hover:text-red-600" aria-label={`${p.name} verwijderen`}><Trash2 size={15} /></button>}
                 </td>
               </tr>
@@ -211,4 +234,13 @@ export default function ProductsPage() {
       )}
     </div>
   );
+}
+
+function FromLink() {
+  // Opened from the search window: another link starts the page afresh.
+  return <Products key={useSearchParams().toString()} />;
+}
+
+export default function ProductsPage() {
+  return <Suspense fallback={<Loading />}><FromLink /></Suspense>;
 }

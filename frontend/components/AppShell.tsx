@@ -2,8 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Compass, Crosshair, HelpCircle, LogOut, Menu, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Compass, Crosshair, HelpCircle, Keyboard, LogOut, Menu, Search, X } from "lucide-react";
+import { AlertBell } from "@/components/Alerts";
+import { CommandPalette } from "@/components/CommandPalette";
+import { Modal } from "@/components/Modal";
+import { BackToTop, OfflineNotice, ShortcutList, useShortcuts } from "@/components/ShellExtras";
 import { Feedback } from "@/components/Feedback";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui";
@@ -30,7 +34,7 @@ function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simpl
       </div>
       <ul className="space-y-1">
         {built.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href;
+          const active = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
           return (
             <li key={href}>
               <Link
@@ -72,13 +76,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
   const [helpLink, setHelpLink] = useState("/help");
   const simple = Boolean(status?.simple_mode);
   const admin = Boolean(status?.is_platform_admin);
 
   useEffect(() => {
     // Remember the page, so you come back to it after logging in.
-    if (status && !status.authenticated) router.replace(pathname === "/" ? "/login" : `/login?next=${encodeURIComponent(pathname)}`);
+    if (status && !status.authenticated) router.replace(pathname === "/" ? "/login" : `/login?next=${encodeURIComponent(pathname + window.location.search)}`);
     // Trial or subscription ended: only the subscription page works until they choose a plan.
     else if (status?.has_access === false && pathname !== "/abonnement" && pathname !== "/feedback") router.replace("/abonnement");
     else if (status?.simple_mode && pathname === "/") router.replace("/simple");
@@ -113,6 +119,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => { document.body.style.overflow = before; window.removeEventListener("keydown", onKey); };
   }, [mobileOpen]);
 
+  const openSearch = useCallback(() => setSearching(true), []);
+  const openShortcuts = useCallback(() => setShortcuts(true), []);
+  useShortcuts({ search: openSearch, help: openShortcuts, enabled: canTour });
+
   if (error && !status) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6 text-center">
@@ -140,19 +150,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {mobileOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-72 bg-white dark:bg-zinc-900">
+          <aside className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-white dark:bg-zinc-900">
             <button className="absolute right-2 top-2 p-2.5" onClick={() => setMobileOpen(false)} aria-label="Menu sluiten">
               <X size={18} />
             </button>
-            <Sidebar simple={simple} admin={admin} onNavigate={() => setMobileOpen(false)} />
+            <div className="min-h-0 flex-1"><Sidebar simple={simple} admin={admin} onNavigate={() => setMobileOpen(false)} /></div>
+            <div className="border-t border-zinc-200 p-3 dark:border-zinc-800">
+              <p className="truncate px-2 text-xs text-zinc-500">Ingelogd als {status.username}</p>
+              <div className="flex items-center justify-between">
+                <button onClick={() => void logout()} className="flex items-center gap-2 rounded-md p-2 text-sm text-zinc-600 dark:text-zinc-400"><LogOut size={16} aria-hidden /> Uitloggen</button>
+                <ThemeToggle />
+              </div>
+            </div>
           </aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
+        <OfflineNotice />
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
           <button className="-ml-2 p-2.5 lg:hidden" data-tour="menu-button" onClick={() => setMobileOpen(true)} aria-label="Menu openen">
             <Menu size={20} />
           </button>
+          {canTour && (
+            <button type="button" onClick={openSearch} title="Snel zoeken (Ctrl+K)" aria-label="Snel zoeken"
+              className="flex items-center gap-2 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 sm:w-56 sm:border sm:border-zinc-300 sm:px-3 sm:py-1.5 dark:hover:bg-zinc-800 sm:dark:border-zinc-700">
+              <Search size={16} aria-hidden /> <span className="hidden flex-1 text-left sm:inline">Zoeken…</span>
+              <kbd className="hidden rounded border border-zinc-300 px-1 font-sans text-[10px] sm:inline dark:border-zinc-700">Ctrl K</kbd>
+            </button>
+          )}
           <div className="flex-1" />
           <span className="min-w-0 truncate text-sm text-zinc-500">
             {status.workspace_name && <span className="hidden font-medium text-zinc-700 sm:inline dark:text-zinc-300">{status.workspace_name} · </span>}
@@ -160,6 +185,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className={status.workspace_name ? "hidden sm:inline" : ""}>{status.username}</span>
             {status.workspace_name && <span className="sm:hidden">{status.workspace_name}</span>}
           </span>
+          {canTour && <AlertBell simple={simple} />}
           <div data-tour="help" className="flex shrink-0 items-center">
             {canTour && (
               <button onClick={() => { setMobileOpen(false); setTourOpen(true); }} title="Rondleiding / Tour"
@@ -172,22 +198,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <HelpCircle size={16} aria-hidden /> <span className="hidden sm:inline">Help</span>
             </Link>
           </div>
-          <ThemeToggle />
+          {/* On a phone these two are at the bottom of the menu, so the bar stays calm. */}
+          <span className="hidden sm:block"><ThemeToggle /></span>
           <button
             onClick={() => void logout()} title="Uitloggen"
-            className="flex shrink-0 items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            className="hidden shrink-0 sm:flex items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
-            <LogOut size={16} aria-hidden /> <span className="sr-only sm:not-sr-only">Uitloggen</span>
+            <LogOut size={16} aria-hidden /> <span>Uitloggen</span>
           </button>
         </header>
         <SecurityNotice />
         <main id="inhoud" tabIndex={-1} className="mx-auto outline-none w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
         <footer className="mx-auto w-full max-w-7xl space-y-1 px-4 pb-6 text-xs text-zinc-500 sm:px-6">
           <p>LootTracker geeft informatie, geen advies. Gebruik is op eigen verantwoordelijkheid. Prijzen, voorraad en winst kunnen afwijken: controleer ze zelf voordat je koopt.</p>
-          <p><LegalLinks /></p>
+          <p><LegalLinks />
+            <button type="button" onClick={openShortcuts} className="ml-3 hidden items-center gap-1 hover:underline lg:inline-flex"><Keyboard size={13} aria-hidden /> Sneltoetsen</button></p>
         </footer>
       </div>
+      <BackToTop />
       <Feedback />
+      {searching && <CommandPalette simple={simple} admin={admin} onClose={() => setSearching(false)} />}
+      {shortcuts && <Modal title="Sneltoetsen" onClose={() => setShortcuts(false)}><ShortcutList /></Modal>}
       {tourOpen && user && <OnboardingTour user={user} simple={simple} onClose={() => setTourOpen(false)} />}
     </div>
   );

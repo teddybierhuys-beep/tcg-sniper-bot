@@ -1,14 +1,17 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useState, Suspense, useMemo } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, DemoBadge, EmptyState, Input, LoadError, Loading, PageHeader, Select, Table, Textarea } from "@/components/ui";
-import { api, formatDate, formatDateTime } from "@/lib/api";
+import { api, formatDate, formatDateTime, daysAway } from "@/lib/api";
 import { LANGUAGES, type PokemonSet, type Product } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 import { confirmAction, toast } from "@/lib/feedback";
+import { useSearchParams } from "next/navigation";
+import { FilterSummary, SearchBox, SortSelect, SortTh } from "@/components/List";
+import { matches, useSaved, useSort } from "@/lib/list";
 
 const STATUS_TONE = { announced: "gray", upcoming: "blue", released: "green", archived: "gray" } as const;
 const SET_STATUS = { announced: "aangekondigd", upcoming: "komt eraan", released: "uitgekomen", archived: "gearchiveerd" } as const;const SCHEDULE_LABEL = { planned: "gepland", active: "loopt", paused: "gepauzeerd" } as const;const SCHEDULE_TONE = { planned: "amber", active: "green", paused: "gray" } as const;
@@ -83,7 +86,7 @@ function SetProducts({ setId }: { setId: number }) {
       {data.map((p) => (
         <li key={p.id} className="flex items-center gap-2 text-sm">
           <span className={`h-2 w-2 rounded-full ${p.is_monitored ? "bg-green-500" : "bg-zinc-300 dark:bg-zinc-700"}`} aria-hidden />
-          <span className="truncate">{p.name}</span>
+          <Link href={`/products?open=${p.id}`} className="truncate hover:underline">{p.name}</Link>
           <span className="text-xs text-zinc-500">{p.language}{p.category_name ? ` · ${p.category_name}` : ""}</span>
           {!p.is_monitored && <span className="sr-only">(niet gevolgd)</span>}
         </li>
@@ -92,13 +95,27 @@ function SetProducts({ setId }: { setId: number }) {
   );
 }
 
-export default function SetsPage() {
+function Sets() {
+  const params = useSearchParams();
   const { data: sets, error, reload } = useApi<PokemonSet[]>("/api/sets");
   const [editing, setEditing] = useState<PokemonSet | "new" | null>(null);
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(Number(params.get("open")) || null);
+  const [query, setQuery] = useSaved("sets-zoek", "");
+  const [status, setStatus] = useSaved("sets-status", "");
+  const [linked, setLinked] = useState(open);   // opened from the search window: show that set, whatever the filters say
+  const found = useMemo(() => (sets ?? []).filter((s) => s.id === linked || (!linked && (!status || s.status === status) && matches(query, s.name, s.code, s.language))), [sets, query, status, linked]);
+  const [rows, sort] = useSort("sets", found, {
+    name: (s) => s.name, language: (s) => s.language, release: (s) => s.release_date, status: (s) => SET_STATUS[s.status], products: (s) => s.product_count,
+  });
+  const clear = () => { setQuery(""); setStatus(""); setLinked(null); };
   const [msg, setMsg] = useState<string | null>(null);
 
   async function remove(s: PokemonSet) {
+    if (s.product_count) {
+      setMsg(`${s.name} heeft nog ${s.product_count} ${s.product_count === 1 ? "product" : "producten"}. Verplaats of verwijder die eerst.`);
+      window.scrollTo({ top: 0 });
+      return;
+    }
     if (!(await confirmAction(`Set ${s.name} verwijderen?`))) return;
     try {
       await api(`/api/sets/${s.id}`, { method: "DELETE" });
@@ -121,13 +138,24 @@ export default function SetsPage() {
       {!sets && !error && <Loading />}
       {msg && <Alert>{msg}</Alert>}
       {sets && !sets.length && <EmptyState>Nog geen sets. Klik op “Nieuwe set” om de eerste toe te voegen.</EmptyState>}
-      {sets && sets.length > 0 && (
+      {sets && sets.length > 0 && <>
+        <div className="flex flex-wrap gap-2">
+          <SearchBox value={query} onChange={(v) => { setLinked(null); setQuery(v); }} placeholder="Naam of code…" className="w-full sm:w-64" />
+          <div className="min-w-36 flex-1 sm:w-48 sm:flex-none"><Select aria-label="Filter op status" value={status} onChange={(e) => { setLinked(null); setStatus(e.target.value); }}>
+            <option value="">Elke status</option><option value="announced">Aangekondigd</option><option value="upcoming">Komt eraan</option><option value="released">Uitgekomen</option><option value="archived">Gearchiveerd</option>
+          </Select></div>
+          <SortSelect sort={sort} options={[["release", false, "Eerst uitgekomen"], ["release", true, "Nieuwste release"], ["products", true, "Meeste producten"], ["name", false, "Naam A-Z"]]} />
+        </div>
+        <FilterSummary shown={rows.length} total={sets.length} one="set" many="sets" clear={query || status || linked ? clear : undefined} />
+        {!rows.length && <EmptyState>Geen sets met deze filters.</EmptyState>}
+      </>}
+      {rows.length > 0 && (
         <Table>
           <thead>
-            <tr><th></th><th>Set</th><th>Taal</th><th>Release</th><th>Status</th><th>Producten</th><th>Volgen begint</th><th></th></tr>
+            <tr><th></th><SortTh by="name" sort={sort}>Set</SortTh><SortTh by="language" sort={sort}>Taal</SortTh><SortTh by="release" sort={sort}>Release</SortTh><SortTh by="status" sort={sort}>Status</SortTh><SortTh by="products" sort={sort}>Producten</SortTh><th>Volgen begint</th><th></th></tr>
           </thead>
           <tbody>
-            {sets.map((s) => (
+            {rows.map((s) => (
               <Fragment key={s.id}>
                 <tr className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40">
                   <td className="w-8">
@@ -140,7 +168,7 @@ export default function SetsPage() {
                     <div className="text-xs text-zinc-500">{s.code}{s.region ? ` · ${s.region}` : ""}</div>
                   </td>
                   <td>{s.language}</td>
-                  <td className="whitespace-nowrap">{formatDate(s.release_date)}</td>
+                  <td className="whitespace-nowrap">{formatDate(s.release_date)}{s.release_date && <div className="text-xs text-zinc-500">{daysAway(s.release_date)}</div>}</td>
                   <td><Badge tone={STATUS_TONE[s.status]}>{SET_STATUS[s.status]}</Badge></td>
                   <td className="whitespace-nowrap">{s.product_count} <span className="text-xs text-zinc-500">({s.monitored_count} gevolgd)</span></td>
                   <td className="whitespace-nowrap text-xs">
@@ -174,4 +202,13 @@ export default function SetsPage() {
       )}
     </div>
   );
+}
+
+function FromLink() {
+  // Opened from the search window: another link starts the page afresh.
+  return <Sets key={useSearchParams().toString()} />;
+}
+
+export default function SetsPage() {
+  return <Suspense fallback={<Loading />}><FromLink /></Suspense>;
 }

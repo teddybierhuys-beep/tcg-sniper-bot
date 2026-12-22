@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Bell, Boxes, CalendarDays, CircleCheck, Package, Radar, RefreshCw, ShoppingCart, Store, TrendingUp, Wallet,
+  Bell, Boxes, CalendarDays, CircleCheck, Package, Radar, RefreshCw, ShoppingCart, Store, Target, TrendingUp, Wallet,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { Alert, Button, Card, DemoBadge, EmptyState, LoadError, Loading, StatTile } from "@/components/ui";
+import { Alert, Button, Card, DemoBadge, EmptyState, LoadError, Loading, StatTile, Amount } from "@/components/ui";
 import { PriceChart, ScanChart, StockChart } from "@/components/charts";
-import { api, formatDate, formatDateTime, formatMoney, timeAgo } from "@/lib/api";
+import { api, formatDate, formatDateTime, formatMoney, timeAgo, formatPct } from "@/lib/api";
 import { useAutoRefresh } from "@/lib/useApi";
 
 type Overview = {
@@ -16,7 +16,7 @@ type Overview = {
   demo_data_present: boolean;
   last_scan_at: string | null;
   counts: Record<
-    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total" | "unread_alerts" | "opportunities" | "potential_profit_cents" | "purchases_active" | "purchases_ready" | "units_on_hand" | "inventory_cost_cents",
+    "products_total" | "products_monitored" | "shops_total" | "shops_active" | "products_in_stock" | "sets_total" | "unread_alerts" | "opportunities" | "potential_profit_cents" | "purchases_active" | "purchases_ready" | "units_on_hand" | "inventory_cost_cents" | "profit_month_cents" | "revenue_month_cents",
     number
   > & { opportunities_include_demo: boolean; budget_remaining_cents: number | null; budget_total_cents: number | null; inventory_value_cents: number | null };
   pending_modules: Record<string, string>;
@@ -29,6 +29,29 @@ type Overview = {
     scanner_activity: { date: string; success: number; error: number }[];
   };
 };
+
+const More = ({ href }: { href: string }) => <Link href={href} className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">Alles</Link>;
+
+/** What is worth doing now. Empty when there is nothing, so it never becomes noise. */
+function Todo({ data }: { data: Overview }) {
+  const { counts } = data;
+  const used = counts.budget_total_cents && counts.budget_remaining_cents !== null ? counts.budget_remaining_cents / counts.budget_total_cents : 1;
+  const soon = data.upcoming_releases.filter((r) => r.days_until <= 7);
+  const items: [text: string, href: string][] = [];
+  if (counts.unread_alerts) items.push([counts.unread_alerts === 1 ? "Bekijk 1 nieuwe melding" : `Bekijk ${counts.unread_alerts} nieuwe meldingen`, "/stock#meldingen"]);
+  if (counts.purchases_ready) items.push([counts.purchases_ready === 1 ? "Er staat 1 aankoop klaar" : `Er staan ${counts.purchases_ready} aankopen klaar`, "/purchases"]);
+  if (soon.length) items.push([`${soon[0].name} komt ${soon[0].days_until === 0 ? "vandaag" : soon[0].days_until === 1 ? "morgen" : `over ${soon[0].days_until} dagen`} uit${soon.length > 1 ? ` (en nog ${soon.length - 1})` : ""}`, "/releases"]);
+  if (used < 0) items.push(["Je zit over je budget heen", "/budget"]);
+  else if (used < 0.2) items.push([`Nog maar ${formatMoney(counts.budget_remaining_cents)} budget over`, "/budget"]);
+  if (!items.length) return null;
+  return (
+    <Card title="Nu te doen">
+      <ul className="flex flex-wrap gap-2">
+        {items.map(([text, href]) => <li key={text}><Link href={href} className="inline-block rounded-full border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm text-blue-800 hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-200">{text}</Link></li>)}
+      </ul>
+    </Card>
+  );
+}
 
 export default function OverviewPage() {
   const admin = Boolean(useAuth().status?.is_platform_admin);
@@ -84,7 +107,9 @@ export default function OverviewPage() {
         </Alert>
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <Todo data={data} />
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
         <StatTile label="Gevolgde producten" value={counts.products_monitored} icon={Package} href="/products"
           hint={`${counts.products_total} producten in je lijst`} />
         <StatTile label="Winkels" value={counts.shops_total} icon={Store} href="/shops" hint={`${counts.shops_active} automatisch gecontroleerd`} />
@@ -92,7 +117,8 @@ export default function OverviewPage() {
         <StatTile label="Komende releases" value={data.upcoming_releases.length} icon={CalendarDays} href="/releases" hint="Sets die nog uitkomen" />
         <StatTile label="Nieuwe meldingen" value={counts.unread_alerts} icon={Bell} href="/stock#meldingen" hint="Ongelezen: weer op voorraad, nieuw of goedkoper" />
         <StatTile label="Kansen" value={<span className="flex items-center gap-1.5">{counts.opportunities}{counts.opportunities_include_demo && <DemoBadge />}</span>} icon={Radar} href="/opportunities" hint="Beoordeeld als interessant of uitstekend" />
-        <StatTile label="Mogelijke winst" value={formatMoney(counts.potential_profit_cents)} icon={TrendingUp} href="/opportunities" hint="Schatting: normale prijs × gewenst aantal" />
+        <StatTile label="Winst deze maand" value={<Amount cents={counts.profit_month_cents} />} icon={TrendingUp} href="/inventory" hint={counts.revenue_month_cents ? `Uit ${formatMoney(counts.revenue_month_cents)} omzet` : "Deze maand nog niets verkocht"} />
+        <StatTile label="Mogelijke winst" value={formatMoney(counts.potential_profit_cents)} icon={Target} href="/opportunities" hint="Schatting: normale prijs × gewenst aantal" />
         <StatTile label="Waarde voorraad" value={counts.inventory_value_cents == null ? formatMoney(counts.inventory_cost_cents) : formatMoney(counts.inventory_value_cents)} icon={Boxes} href="/inventory"
           hint={counts.inventory_value_cents == null ? `${counts.units_on_hand} stuks, tegen inkoopprijs (marktwaarde onbekend)` : `${counts.units_on_hand} stuks · ingekocht voor ${formatMoney(counts.inventory_cost_cents)}`} />
         <StatTile label="Budget over" value={counts.budget_total_cents == null ? "Geen limiet" : formatMoney(counts.budget_remaining_cents)} icon={Wallet} href="/budget"
@@ -110,7 +136,7 @@ export default function OverviewPage() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Komende releases">
+        <Card title="Komende releases" action={<More href="/releases" />}>
           {data.upcoming_releases.length ? (
             <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {data.upcoming_releases.map((r) => (
@@ -126,7 +152,7 @@ export default function OverviewPage() {
           ) : <EmptyState>Nog geen komende releases toegevoegd.</EmptyState>}
         </Card>
 
-        <Card title="Laatste prijswijzigingen">
+        <Card title="Laatste prijswijzigingen" action={<More href="/prices" />}>
           {data.recent_price_changes.length ? (
             <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {data.recent_price_changes.map((c, i) => {
@@ -139,7 +165,7 @@ export default function OverviewPage() {
                       <span className="tabular-nums text-zinc-500">
                         {formatMoney(c.old_price_cents, c.currency)} →{" "}
                         <span className={down ? "font-semibold text-green-700 dark:text-green-400" : "font-semibold text-red-700 dark:text-red-400"}>
-                          {formatMoney(c.new_price_cents, c.currency)} {down ? "▼" : "▲"}
+                          {formatMoney(c.new_price_cents, c.currency)} {down ? "▼" : "▲"} {formatPct(Math.abs(c.new_price_cents / c.old_price_cents - 1) * 100)}
                         </span>
                       </span>
                     </div>
@@ -150,7 +176,7 @@ export default function OverviewPage() {
           ) : <EmptyState>Geen prijswijzigingen in de laatste 30 dagen.</EmptyState>}
         </Card>
 
-        <Card title="Laatste controles">
+        <Card title="Laatste controles" action={<More href="/stock" />}>
           {data.recent_scans.length ? (
             <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {data.recent_scans.map((s) => (

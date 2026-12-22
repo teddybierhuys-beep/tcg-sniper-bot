@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useState, Suspense } from "react";
 import { ExternalLink, Pencil, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, Card, DemoBadge, EmptyState, Input, LoadError, Loading, PageHeader, Select, Textarea } from "@/components/ui";
@@ -9,6 +10,9 @@ import type { Shop } from "@/lib/types";
 import { useAuth } from "@/components/AuthProvider";
 import { useApi } from "@/lib/useApi";
 import { confirmAction, toast } from "@/lib/feedback";
+import { useSearchParams } from "next/navigation";
+import { FilterSummary, SearchBox } from "@/components/List";
+import { matches, useSaved } from "@/lib/list";
 
 const METHOD: Record<Shop["monitoring_method"], string> = {
   official_api: "Officiële koppeling", product_feed: "Productlijst van de winkel", public_page: "Openbare productpagina's",
@@ -107,12 +111,29 @@ function RestrictionForm({ shop, onSaved }: { shop: Shop; onSaved: () => void })
   );
 }
 
-export default function ShopsPage() {
+/** Long notes start short, so the next shop stays in view. */
+function Notes({ text }: { text: string }) {
+  const [all, setAll] = useState(false);
+  const long = text.length > 180;
+  return (
+    <p className="mt-2 whitespace-pre-line rounded-md bg-zinc-50 p-2 text-sm dark:bg-zinc-950/50">
+      {long && !all ? `${text.slice(0, 160).trimEnd()}… ` : text}{" "}
+      {long && <button className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400" onClick={() => setAll(!all)}>{all ? "Minder" : "Lees meer"}</button>}
+    </p>
+  );
+}
+
+function Shops() {
+  const params = useSearchParams();
   const { data: shops, error, reload } = useApi<Shop[]>("/api/shops");
   const admin = Boolean(useAuth().status?.is_platform_admin); // shops are shared: only the app owner changes them
   const [editing, setEditing] = useState<Shop | "new" | null>(null);
   const [ruleFor, setRuleFor] = useState<Shop | null>(null);
   const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
+
+  const [query, setQuery] = useState(params.get("zoek") ?? "");
+  const [status, setStatus] = useSaved("winkels-status", "");
+  const found = (shops ?? []).filter((s) => (params.has("zoek") && query === params.get("zoek") ? s.name === query : (!status || s.connection_status === status) && matches(query, s.name, s.website, s.country)));
 
   async function addKnown() {
     const r = await api<{ added: string[] }>("/api/shops/known", { method: "POST" });
@@ -140,8 +161,18 @@ export default function ShopsPage() {
       {!shops && !error && <Loading />}
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       {shops && !shops.length && <EmptyState>{admin ? "Nog geen winkels. Begin met de bekende winkels of voeg er zelf een toe." : "Nog geen winkels. De beheerder van de app voegt ze toe."}</EmptyState>}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {shops?.map((s) => {
+      {shops && shops.length > 1 && <>
+        <div className="flex flex-wrap gap-2">
+          <SearchBox value={query} onChange={setQuery} placeholder="Naam of website…" className="w-full sm:w-64" />
+          <div className="min-w-36 flex-1 sm:w-56 sm:flex-none"><Select aria-label="Filter op status" value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">Elke status</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </Select></div>
+        </div>
+        <FilterSummary shown={found.length} total={shops.length} one="winkel" many="winkels" clear={query || status ? () => { setQuery(""); setStatus(""); } : undefined} />
+        {!found.length && <EmptyState>Geen winkels met deze filters.</EmptyState>}
+      </>}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {found.map((s) => {
           const st = STATUS[s.connection_status];
           return (
             <Card key={s.id}>
@@ -162,12 +193,12 @@ export default function ShopsPage() {
                 <button onClick={() => void remove(s)} className="p-1.5 text-zinc-500 hover:text-red-600" aria-label={`${s.name} verwijderen`}><Trash2 size={15} /></button></>}
               </div>
               <p className="mt-2 text-xs text-zinc-500">{st.help}</p>
-              {s.terms_notes && <p className="mt-2 rounded-md bg-zinc-50 p-2 text-sm dark:bg-zinc-950/50">{s.terms_notes}</p>}
+              {s.terms_notes && <Notes text={s.terms_notes} />}
               <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-                <dt className="text-zinc-500">Gekoppelde producten</dt><dd>{s.watched_products}</dd>
+                <dt className="text-zinc-500">Gekoppelde producten</dt><dd>{s.watched_products > 0 ? <Link className="text-blue-600 hover:underline dark:text-blue-400" href="/stock">{s.watched_products}</Link> : 0}</dd>
                 <dt className="text-zinc-500">Voorwaarden nagekeken</dt><dd>{s.terms_checked_at ? formatDate(s.terms_checked_at) : "nog niet"}</dd>
                 <dt className="text-zinc-500">Laatste controle</dt><dd>{timeAgo(s.last_successful_scan_at)}</dd>
-                <dt className="text-zinc-500">Laatste fout</dt><dd className="break-words">{s.last_error ?? "geen"}</dd>
+                {s.last_error && <><dt className="text-zinc-500">Laatste fout</dt><dd className="break-words text-red-700 dark:text-red-400">{s.last_error}</dd></>}
                 <dt className="text-zinc-500">Verzendkosten</dt><dd>{s.default_shipping_cents == null ? "onbekend" : formatMoney(s.default_shipping_cents)}{s.free_shipping_from_cents != null ? ` (gratis vanaf ${formatMoney(s.free_shipping_from_cents)})` : ""}</dd>
               </dl>
               <div className="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
@@ -209,4 +240,13 @@ export default function ShopsPage() {
       )}
     </div>
   );
+}
+
+function FromLink() {
+  // Opened from the search window: another link starts the page afresh.
+  return <Shops key={useSearchParams().toString()} />;
+}
+
+export default function ShopsPage() {
+  return <Suspense fallback={<Loading />}><FromLink /></Suspense>;
 }

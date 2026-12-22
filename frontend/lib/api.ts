@@ -75,12 +75,13 @@ export function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export function formatMoney(cents: number | null | undefined, currency = "EUR"): string {
   if (cents === null || cents === undefined) return "—";
-  return new Intl.NumberFormat("nl-NL", { style: "currency", currency }).format(cents / 100);
+  // "-€ 10,39" as on a Dutch bank statement; the browser would write "€ -10,39".
+  return (cents < 0 ? "-" : "") + new Intl.NumberFormat("nl-NL", { style: "currency", currency }).format(Math.abs(cents) / 100);
 }
 
 /** Axis label without cents: 8500 -> "€ 85". */
 export function formatEuro(cents: number): string {
-  return new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(cents / 100);
+  return (cents < 0 ? "-" : "") + new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(Math.abs(cents) / 100);
 }
 
 /** 12.5 -> "12,5%". */
@@ -110,6 +111,17 @@ export function timeAgo(iso: string | null | undefined): string {
   return days === 1 ? "gisteren" : days < 60 ? `${days} dagen geleden` : `${Math.floor(days / 30)} maanden geleden`;
 }
 
+/** A date compared with today: "morgen", "over 12 dagen", "3 dagen geleden". */
+export function daysAway(date: string): string {
+  const now = new Date();
+  const days = Math.round((new Date(`${date}T00:00:00`).getTime() - new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) / 86_400_000);
+  if (days === 0) return "vandaag";
+  if (days === 1) return "morgen";
+  if (days === -1) return "gisteren";
+  if (Math.abs(days) > 60) return days > 0 ? `over ${Math.round(days / 30)} maanden` : `${Math.round(-days / 30)} maanden geleden`;
+  return days > 0 ? `over ${days} dagen` : `${-days} dagen geleden`;
+}
+
 /** "2026-12" -> "december 2026". */
 export function formatMonth(month: string): string {
   return new Date(`${month}-01T00:00:00`).toLocaleDateString("nl-NL", { month: "long", year: "numeric" });
@@ -123,6 +135,13 @@ export function platformLabel(key: string): string {
   return PLATFORM_LABELS[key] ?? key;
 }
 
+const CATEGORY_LABELS: Record<string, string> = { Other: "Anders" };
+
+/** Most product types have the same name in every language; the rest is translated for the screen only. */
+export function categoryLabel(name: string): string {
+  return CATEGORY_LABELS[name] ?? name;
+}
+
 /** "54,99", "54.99", "54", "€ 1.250,00" or "1.250" (Dutch thousands) -> cents. Empty -> null. Invalid -> NaN. */
 export function eurosToCents(input: string): number | null {
   let s = input.trim().replace(/\s|€/g, "");
@@ -133,6 +152,15 @@ export function eurosToCents(input: string): number | null {
   if (!/^\d+(\.\d{0,2})?$/.test(s)) return NaN;
   return Math.round(parseFloat(s) * 100);
 }
+
+/** "2,9" or "2.9" -> 2.9. Empty -> 0. Anything else -> NaN. */
+export function parsePct(input: string): number {
+  const s = input.trim().replace("%", "").replace(",", ".");
+  return s === "" ? 0 : /^\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+
+/** 2.9 -> "2,9", for in a text field. */
+export const pctToInput = (value: number) => String(value).replace(".", ",");
 
 export function centsToEuros(cents: number | null | undefined): string {
   return cents === null || cents === undefined ? "" : (cents / 100).toFixed(2).replace(".", ",");

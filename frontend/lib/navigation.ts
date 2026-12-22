@@ -47,3 +47,8 @@ export const SIMPLE_NAV: NavItem[] = [
   { label: "Feedback geven", href: "/feedback", icon: MessageSquare, built: true, phase: 10, customerOnly: true },
   { label: "Klanten (beheer)", href: "/beheer", icon: ShieldCheck, built: true, phase: 10, adminOnly: true },
 ];
+
+/** The pages this person can open, in menu order. */
+export function pagesFor(simple: boolean, admin: boolean): NavItem[] {
+  return (simple ? SIMPLE_NAV : NAV_ITEMS).filter((i) => i.built && (admin ? !i.customerOnly : !i.adminOnly));
+}

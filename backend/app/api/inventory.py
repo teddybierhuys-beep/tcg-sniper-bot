@@ -12,7 +12,7 @@ from app.database.session import get_db
 from app.models import DealDecision, DealRecord, Product, PurchaseHistory, SaleRecord, Shop
 from app.services.bootstrap import get_or_create_settings
 from app.services.inventory import (
-    InventoryError, deal_out, deals_summary, inventory, lot_out, monthly, record_deal, validate_sale_quantity,
+    InventoryError, deal_out, deals_summary, inventory, lot_out, monthly, record_deal, sold_quantity, validate_sale_quantity,
 )
 
 router = APIRouter(prefix="/api", tags=["inventory"], dependencies=[Depends(get_current_user)])
@@ -36,6 +36,11 @@ class LotIn(BaseModel):
 class LotUpdate(BaseModel):
     location: str | None = Field(default=None, max_length=120)
     notes: str | None = Field(default=None, max_length=2000)
+    # Only for stock you added yourself; what a registered order cost stays as it was recorded.
+    quantity: int | None = Field(default=None, ge=1, le=10_000)
+    unit_price_cents: int | None = Field(default=None, ge=0, le=10_000_000)
+    shipping_cents: int | None = Field(default=None, ge=0, le=1_000_000)
+    ordered_at: datetime | None = None
 
 
 class SaleIn(BaseModel):
@@ -76,6 +81,17 @@ def add_lot(body: LotIn, db: Session = Depends(get_db)):
 def update_lot(lot_id: int, body: LotUpdate, db: Session = Depends(get_db)):
     lot = get_or_404(db, PurchaseHistory, lot_id, "Voorraadregel")
     lot.location, lot.notes = body.location, body.notes
+    changes = {k: v for k, v in body.model_dump(include={"quantity", "unit_price_cents", "shipping_cents", "ordered_at"}).items()
+               if v is not None}
+    if changes:
+        if lot.preparation_id is not None:
+            raise conflict("Deze regel hoort bij een vastgelegde bestelling. Je kunt alleen de plek en de notitie aanpassen.")
+        sold = sold_quantity(db, lot.id)
+        if changes.get("quantity", lot.quantity) < sold:
+            raise conflict(f"Je hebt hier al {sold} van verkocht, dus het aantal kan niet lager zijn dan {sold}.")
+        for key, value in changes.items():
+            setattr(lot, key, value)
+        lot.total_cents = lot.unit_price_cents * lot.quantity + lot.shipping_cents
     db.commit()
     return lot_out(db, lot, get_or_create_settings(db))
 
@@ -100,6 +116,23 @@ def add_sale(lot_id: int, body: SaleIn, db: Session = Depends(get_db)):
     except InventoryError as e:
         raise _bad(e) from e
     db.add(SaleRecord(lot_id=lot.id, is_demo=lot.is_demo, **body.model_dump(exclude_none=True)))
+    db.commit()
+    return lot_out(db, lot, get_or_create_settings(db))
+
+
+@router.put("/sales/{sale_id}")
+def update_sale(sale_id: int, body: SaleIn, db: Session = Depends(get_db)):
+    """Correct a typing mistake without deleting the sale first. No date sent = the date stays."""
+    sale = get_or_404(db, SaleRecord, sale_id, "Verkoop")
+    lot = get_or_404(db, PurchaseHistory, sale.lot_id, "Voorraadregel")
+    try:
+        validate_sale_quantity(db, lot, body.quantity, exclude_sale_id=sale.id)
+    except InventoryError as e:
+        raise _bad(e) from e
+    for key, value in body.model_dump(exclude={"sold_at"}).items():
+        setattr(sale, key, value)
+    if body.sold_at is not None:
+        sale.sold_at = body.sold_at
     db.commit()
     return lot_out(db, lot, get_or_create_settings(db))
 

@@ -2,22 +2,24 @@
 
 import Link from "next/link";
 import { useEffect, useId, useState } from "react";
-import { Eye, EyeOff, type LucideIcon } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, type LucideIcon } from "lucide-react";
+
+import { formatMoney } from "@/lib/api";
 
 export { Table } from "@/components/Table";
 
-export function Card({ title, subtitle, action, children, className = "" }: {
-  title?: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; className?: string;
+export function Card({ title, subtitle, action, children, className = "", id }: {
+  title?: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; className?: string; id?: string;
 }) {
   return (
-    <section className={`min-w-0 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
+    <section id={id} className={`scroll-mt-20 min-w-0 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
       {(title || action) && (
         <header className="mb-4 flex items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             {title && <h2 className="text-sm font-semibold">{title}</h2>}
             {subtitle && <p className="mt-0.5 text-xs text-zinc-500">{subtitle}</p>}
           </div>
-          {action}
+          {action && <div className="shrink-0">{action}</div>}
         </header>
       )}
       {children}
@@ -69,14 +71,25 @@ export function LoadError({ text, retry }: { text: string; retry: () => unknown 
 
 export function DemoBadge() {
   return (
-    <span title="Verzonnen gegevens om de app te laten zien" className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+    <span title="Verzonnen gegevens om de app te laten zien" className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
       Voorbeeld
     </span>
   );
 }
 
-export function EmptyState({ children }: { children: React.ReactNode }) {
-  return <p className="py-6 text-center text-sm text-zinc-500">{children}</p>;
+export function EmptyState({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="py-6 text-center text-sm text-zinc-500">
+      <p>{children}</p>
+      {action && <div className="mt-3 flex justify-center">{action}</div>}
+    </div>
+  );
+}
+
+/** A profit or loss: green above zero, red below, plain at zero. */
+export function Amount({ cents, sign = false }: { cents: number | null | undefined; sign?: boolean }) {
+  const tone = !cents ? (cents === 0 ? "" : "text-zinc-500") : cents > 0 ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400";
+  return <span className={tone}>{sign && cents && cents > 0 ? "+" : ""}{formatMoney(cents)}</span>;
 }
 
 export function Button({ variant = "primary", className = "", ...props }:
@@ -152,6 +165,8 @@ export function Select({ label, children, id, ...props }:
 
 export function Textarea({ label, id, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }) {
   const auto = useId();
+  const length = typeof props.value === "string" ? props.value.length : 0;
+  const nearlyFull = props.maxLength !== undefined && length > props.maxLength * 0.8;
   const areaId = id ?? auto;
   return (
     <div className="block">
@@ -162,7 +177,45 @@ export function Textarea({ label, id, ...props }: React.TextareaHTMLAttributes<H
         className={FIELD}
         {...props}
       />
+      {nearlyFull && <p className="mt-1 text-right text-xs text-zinc-500" role="status">Nog {props.maxLength! - length} tekens</p>}
     </div>
+  );
+}
+
+/** The buttons at the end of a long form stay in view, also on a phone. */
+export function FormActions({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="sticky bottom-0 -mx-4 -mb-4 flex justify-end gap-2 rounded-b-xl border-t border-zinc-200 bg-white px-4 py-3 sm:-mx-5 sm:-mb-5 sm:px-5 dark:border-zinc-800 dark:bg-zinc-900">
+      {children}
+    </div>
+  );
+}
+
+/** A card you can fold away. Remembers per device whether it was open. */
+export function FoldCard({ name, title, subtitle, icon, startOpen = false, children, id }: {
+  name: string; title: string; subtitle?: string; icon?: React.ReactNode; startOpen?: boolean; children: React.ReactNode; id?: string;
+}) {
+  const key = `lt-open:${name}`;
+  const [open, setOpen] = useState(() => {
+    try { return (localStorage.getItem(key) ?? (startOpen ? "1" : "0")) === "1"; } catch { return startOpen; }
+  });
+  return (
+    <details id={id} open={open} onToggle={(e) => {
+      const now = e.currentTarget.open;
+      if (now === open) return;
+      setOpen(now);
+      try { localStorage.setItem(key, now ? "1" : "0"); } catch { /* private mode */ }
+    }} className="group min-w-0 scroll-mt-20 rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <summary className="flex cursor-pointer list-none items-start gap-3 p-4 sm:p-5 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{title}</span>
+          {subtitle && <span className="mt-0.5 block text-xs text-zinc-500">{subtitle}</span>}
+        </span>
+        {icon}
+        <ChevronDown size={18} aria-hidden className="shrink-0 text-zinc-500 transition group-open:rotate-180" />
+      </summary>
+      <div className="px-4 pb-4 sm:px-5 sm:pb-5">{children}</div>
+    </details>
   );
 }
 

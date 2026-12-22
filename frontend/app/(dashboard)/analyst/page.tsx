@@ -6,6 +6,8 @@ import { useAuth } from "@/components/AuthProvider";
 import { Alert, Badge, Button, Card, LoadError, Loading, PageHeader, Textarea } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { CopyButton } from "@/components/List";
+import { useSaved } from "@/lib/list";
 
 type Brief = Record<string, unknown>;
 type Status = { configured: boolean; model: string; brief: Brief };
@@ -30,7 +32,7 @@ export default function AnalystPage() {
   const { data, error, reload } = useApi<Status>("/api/analyst");
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
-  const [answers, setAnswers] = useState<Answer[]>([]);
+  const [answers, setAnswers] = useSaved<Answer[]>("analist-antwoorden", []);
   const [askError, setAskError] = useState<string | null>(null);
   const [showBrief, setShowBrief] = useState(false);
 
@@ -38,7 +40,7 @@ export default function AnalystPage() {
     setBusy(true); setAskError(null);
     try {
       const r = await api<Omit<Answer, "question">>("/api/analyst/ask", { method: "POST", body: JSON.stringify({ question: q }) });
-      setAnswers((a) => [{ question: q, ...r }, ...a]);
+      setAnswers([{ question: q, ...r }, ...answers].slice(0, 20));
       setQuestion("");
     } catch (e) { setAskError(e instanceof Error ? e.message : "Dat is niet gelukt"); }
     finally { setBusy(false); }
@@ -61,7 +63,8 @@ export default function AnalystPage() {
       )}
       <Card>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (question.trim()) void ask(question.trim()); }}>
-          <Textarea label="Je vraag" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Bijv. waar kan ik me deze week het beste op richten?" maxLength={2000} />
+          <Textarea label="Je vraag" value={question} onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && question.trim() && !busy && data?.configured) { e.preventDefault(); void ask(question.trim()); } }} placeholder="Bijv. waar kan ik me deze week het beste op richten?" maxLength={2000} />
           <div className="flex flex-wrap gap-2">
             {EXAMPLES.map((q) => (
               <button key={q} type="button" onClick={() => setQuestion(q)} className="rounded-full border border-zinc-300 px-3 py-1 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">{q}</button>
@@ -76,7 +79,8 @@ export default function AnalystPage() {
           <p className="text-sm font-medium">{a.question}</p>
           <div className="mt-3 flex gap-2">
             <Bot size={16} className="mt-0.5 shrink-0 text-zinc-500" aria-hidden />
-            <div className="whitespace-pre-wrap text-sm leading-relaxed">{a.answer}</div>
+            <div className="min-w-0 flex-1 whitespace-pre-wrap text-sm leading-relaxed">{a.answer}</div>
+            <CopyButton text={a.answer} what="Antwoord" />
           </div>
           <p className="mt-2 text-[11px] text-zinc-500">Alleen gebaseerd op jouw gegevens van dit moment. Geen financieel of belastingadvies.</p>
         </Card>

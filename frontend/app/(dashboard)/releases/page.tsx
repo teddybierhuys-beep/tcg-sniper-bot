@@ -10,6 +10,8 @@ import { api, centsToEuros, eurosToCents, formatDate, formatDateTime, isoToLocal
 import type { Release } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 import { toast } from "@/lib/feedback";
+import { SearchBox } from "@/components/List";
+import { matches, useSaved } from "@/lib/list";
 
 const SCHEDULE_TONE = { planned: "amber", active: "green", paused: "gray" } as const;
 const SCHEDULE_TEXT = {
@@ -78,6 +80,15 @@ function ReleaseCard({ r, reload }: { r: Release; reload: () => void }) {
     try { await api(`/api/releases/${r.set_id}/${action}`, { method: "POST" }); setError(null); reload(); }
     catch (e) { setError(e instanceof Error ? e.message : "Dat is niet gelukt"); }
   }
+  async function all(on: boolean) {
+    const change = r.products.filter((p) => (admin || p.own) && p.monitor_on_release !== on);
+    try {
+      for (const p of change) await api(`/api/products/${p.id}`, { method: "PATCH", body: JSON.stringify({ monitor_on_release: on }) });
+      setError(null);
+      toast(on ? "Alles wordt gevolgd bij de release." : "Niets wordt gevolgd bij de release.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Dat is niet gelukt"); }
+    reload();
+  }
   async function patch(id: number, body: object) {
     try { await api(`/api/products/${id}`, { method: "PATCH", body: JSON.stringify(body) }); setError(null); reload(); }
     catch (e) { setError(e instanceof Error ? e.message : "Dat is niet gelukt"); throw e; }
@@ -143,13 +154,17 @@ function ReleaseCard({ r, reload }: { r: Release; reload: () => void }) {
                     onBlur={(e) => { const n = e.target.value === "" ? null : Number(e.target.value); if (n !== p.max_quantity) void patch(p.id, { max_quantity: n }).then(() => toast("Opgeslagen.")).catch(() => {}); }}
                     className="w-16 rounded border border-zinc-200 bg-transparent px-1.5 py-1 text-sm dark:border-zinc-700" /></td>
                   <td className="text-xs">
-                    {p.shops.length ? p.shops.map((s) => s.shop).join(", ") : <span className="text-amber-600 dark:text-amber-400">geen winkel</span>}
+                    {p.shops.length ? p.shops.map((s) => s.shop).join(", ") : <Link href={`/products?open=${p.id}`} className="text-amber-700 underline dark:text-amber-400">koppel een winkel</Link>}
                   </td>
                   <td>{p.is_monitored ? <Badge tone="green">gevolgd</Badge> : <Badge>uit</Badge>}</td>
                 </tr>
               ))}
             </tbody>
           </Table>
+        )}
+        {r.products.length > 1 && (admin || r.products.some((p) => p.own)) && (
+          <button className="mt-2 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400" onClick={() => void all(selected < r.products.length)}>
+            {selected < r.products.length ? "Alles aanvinken" : "Alles uitvinken"}</button>
         )}
         {r.products.length > 0 && (
           <p className="mt-2 text-xs text-zinc-500">
@@ -185,7 +200,11 @@ function CalendarView({ releases }: { releases: Release[] }) {
     <Card>
       <div className="mb-3 flex items-center justify-between">
         <button aria-label="Vorige maand" className="rounded p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}><ChevronLeft size={18} /></button>
-        <h2 className="font-semibold">{month.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })}</h2>
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+          <h2 className="font-semibold">{month.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })}</h2>
+          {(month.getMonth() !== new Date().getMonth() || month.getFullYear() !== new Date().getFullYear()) &&
+            <button className="rounded border border-zinc-300 px-2 py-0.5 text-xs dark:border-zinc-700" onClick={() => setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}>Vandaag</button>}
+        </div>
         <button aria-label="Volgende maand" className="rounded p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800" onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}><ChevronRight size={18} /></button>
       </div>
       <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg border border-zinc-200 bg-zinc-200 text-xs dark:border-zinc-800 dark:bg-zinc-800">
@@ -214,9 +233,11 @@ function CalendarView({ releases }: { releases: Release[] }) {
 }
 
 export default function ReleasesPage() {
-  const [view, setView] = useState<"list" | "calendar">("list");
-  const [past, setPast] = useState(false);
+  const [view, setView] = useSaved<"list" | "calendar">("release-weergave", "list");
+  const [query, setQuery] = useSaved("release-zoek", "");
+  const [past, setPast] = useSaved("release-oud", false);
   const { data, error, reload } = useApi<Release[]>(`/api/releases?include_past=${past}`);
+  const found = (data ?? []).filter((r) => matches(query, r.name, r.code, r.language));
   return (
     <div className="space-y-5">
       <PageHeader
@@ -227,14 +248,18 @@ export default function ReleasesPage() {
           <Button variant={view === "calendar" ? "primary" : "secondary"} onClick={() => setView("calendar")} className="flex items-center gap-1.5"><CalendarDays size={15} /> Kalender</Button>
         </>}
       />
-      <Checkbox label="Ook sets tonen die al uit zijn" checked={past} onChange={(e) => setPast(e.target.checked)} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <SearchBox value={query} onChange={setQuery} placeholder="Naam of code van de set…" className="w-full sm:w-64" />
+        <Checkbox label="Ook sets tonen die al uit zijn" checked={past} onChange={(e) => setPast(e.target.checked)} />
+      </div>
       {error && <LoadError text={error} retry={reload} />}
       {!data && !error && <Loading />}
       {data && data.length === 0 && (
         <EmptyState>Geen releases. Voeg een set met een releasedatum toe bij <Link className="underline" href="/sets">Sets</Link>.</EmptyState>
       )}
-      {data && data.length > 0 && view === "calendar" && <CalendarView releases={data} />}
-      {data && view === "list" && data.map((r) => <ReleaseCard key={r.set_id} r={r} reload={() => void reload()} />)}
+      {data && data.length > 0 && !found.length && <EmptyState>Geen sets gevonden met “{query}”.</EmptyState>}
+      {data && data.length > 0 && view === "calendar" && <CalendarView releases={found} />}
+      {data && view === "list" && found.map((r) => <ReleaseCard key={r.set_id} r={r} reload={() => void reload()} />)}
     </div>
   );
 }

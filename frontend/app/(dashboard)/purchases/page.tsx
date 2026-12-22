@@ -1,14 +1,16 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, CircleAlert, ExternalLink, Info, Lock, PiggyBank, Plus, RefreshCw, ShieldCheck, ShoppingCart, TriangleAlert, Wallet } from "lucide-react";
+import { CopyButton, ExportButton, SearchBox, SortSelect, SortTh } from "@/components/List";
 import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, LoadError, Loading, PageHeader, Select, StatTile, Table } from "@/components/ui";
-import { api, centsToEuros, eurosToCents, formatDateTime, formatMoney, localInputToIso, timeAgo } from "@/lib/api";
+import { api, centsToEuros, eurosToCents, formatDateTime, formatMoney, localInputToIso, parseTime, timeAgo } from "@/lib/api";
 import type { Budget, Product, Purchase, PurchaseHistoryRow, PurchaseStatus, Shop } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 import { confirmAction } from "@/lib/feedback";
+import { excelDate, inEuros, matches, useSort } from "@/lib/list";
 
 const STATUS_LABEL: Record<PurchaseStatus, { label: string; tone: "gray" | "blue" | "green" | "amber" | "red" }> = {
   detected: { label: "Gezien", tone: "gray" },
@@ -22,9 +24,24 @@ const STATUS_LABEL: Record<PurchaseStatus, { label: string; tone: "gray" | "blue
 };
 
 function Checks({ p }: { p: Purchase }) {
+  // All fine: one line is enough. Anything to look at stays open.
+  const attention = p.checks.filter((c) => c.blocking || !c.ok);
+  const [all, setAll] = useState(false);
+  if (!p.checks.length) return <p className="text-sm text-zinc-500">Nog niet gecontroleerd.</p>;
+  return (
+    <div className="space-y-2">
+      <CheckList checks={all ? p.checks : attention} />
+      <button type="button" className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400" onClick={() => setAll(!all)}>
+        {all ? "Alleen aandachtspunten tonen" : `${p.checks.length - attention.length} van ${p.checks.length} controles in orde. Alles tonen`}
+      </button>
+    </div>
+  );
+}
+
+function CheckList({ checks }: { checks: Purchase["checks"] }) {
   return (
     <ul className="space-y-1">
-      {p.checks.map((c) => {
+      {checks.map((c) => {
         const Icon = c.blocking ? CircleAlert : c.ok ? CheckCircle2 : c.key === "thresholds" || c.key === "business_only" ? TriangleAlert : Info;
         const color = c.blocking ? "text-red-600 dark:text-red-400" : c.ok ? "text-green-600 dark:text-green-400" : "text-amber-600 dark:text-amber-400";
         return (
@@ -46,7 +63,11 @@ function NewPurchase({ onDone, initial }: { onDone: () => void; initial: { produ
   const [shop, setShop] = useState(initial.shop ?? "");
   const [qty, setQty] = useState("1");
   const [error, setError] = useState<string | null>(null);
-  const linked = products?.find((p) => String(p.id) === product)?.watchlists.map((w) => w.shop_id) ?? [];
+  const chosen = products?.find((p) => String(p.id) === product);
+  const links = chosen?.watchlists ?? [];
+  const linked = links.map((w) => w.shop_id);
+  const link = links.find((w) => String(w.shop_id) === shop);
+  const price = link?.last_check?.price_cents ?? null;
   return (
     <form className="space-y-3" onSubmit={async (e) => {
       e.preventDefault();
@@ -55,15 +76,22 @@ function NewPurchase({ onDone, initial }: { onDone: () => void; initial: { produ
         onDone();
       } catch (err) { setError(err instanceof Error ? err.message : "Klaarzetten is niet gelukt"); }
     }}>
-      <Select label="Product" value={product} onChange={(e) => setProduct(e.target.value)} required>
+      <Select label="Product" value={product} onChange={(e) => {
+        setProduct(e.target.value);
+        // Only one shop linked? Then that is the one.
+        const shopsOf = products?.find((p) => String(p.id) === e.target.value)?.watchlists ?? [];
+        if (shopsOf.length === 1) setShop(String(shopsOf[0].shop_id));
+      }} required>
         <option value="">Kies een product…</option>
         {products?.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.language}){p.is_demo ? " · voorbeeld" : ""}</option>)}
       </Select>
       <Select label="Winkel" value={shop} onChange={(e) => setShop(e.target.value)} required>
         <option value="">Kies een winkel…</option>
-        {shops?.map((s) => <option key={s.id} value={s.id}>{s.name}{linked.includes(s.id) ? " · gekoppeld" : ""}{s.is_demo ? " · voorbeeld" : ""}</option>)}
+        {[...(shops ?? [])].sort((a, b) => Number(linked.includes(b.id)) - Number(linked.includes(a.id))).map((s) => <option key={s.id} value={s.id}>{s.name}{linked.includes(s.id) ? " · gekoppeld" : ""}{s.is_demo ? " · voorbeeld" : ""}</option>)}
       </Select>
-      <Input label="Aantal" type="number" min={1} max={1000} value={qty} onChange={(e) => setQty(e.target.value)} required />
+      <Input label="Aantal" type="number" min={1} max={1000} value={qty} onChange={(e) => setQty(e.target.value)} required
+        hint={link?.max_per_order ? `Deze winkel verkoopt er hoogstens ${link.max_per_order} per bestelling.` : chosen?.max_quantity ? `Je wilt er zelf hoogstens ${chosen.max_quantity}.` : undefined} />
+      {price !== null && Number(qty) > 0 && <p className="text-sm" role="status">Ongeveer <strong>{formatMoney(price * Number(qty))}</strong> <span className="text-zinc-500">({formatMoney(price)} per stuk, gezien {timeAgo(link!.last_check!.observed_at)})</span></p>}
       <p className="text-xs text-zinc-500">De app controleert voorraad, prijs, limieten, budget, winst en winkelregels. Kopen en betalen doe je altijd zelf op de website van de winkel.</p>
       {error && <Alert>{error}</Alert>}
       <div className="flex justify-end"><Button type="submit">Aankoop klaarzetten</Button></div>
@@ -198,7 +226,12 @@ function PurchasesInner() {
   const { data, error, reload } = useApi<Purchase[]>(`/api/purchases?state=${tab === "history" ? "closed" : tab}`);
   const { data: history, reload: reloadHistory } = useApi<PurchaseHistoryRow[]>("/api/purchase-history");
   const { data: budget, reload: reloadBudget } = useApi<Budget>("/api/budget");
-  const [creating, setCreating] = useState(Boolean(initial.product));
+  const [creating, setCreating] = useState(Boolean(initial.product) || params.has("nieuw"));
+  const [query, setQuery] = useState("");
+  const orders = useMemo(() => (history ?? []).filter((h) => matches(query, h.product, h.shop, h.order_reference)), [history, query]);
+  const [rows, sort] = useSort("bestellingen", orders, {
+    when: (h) => parseTime(h.ordered_at).getTime(), product: (h) => h.product, shop: (h) => h.shop, quantity: (h) => h.quantity, unit: (h) => h.unit_price_cents, total: (h) => h.total_cents,
+  });
   const [dialog, setDialog] = useState<{ kind: "confirm" | "order"; p: Purchase } | null>(null);
   const [editBudget, setEditBudget] = useState(false);
   const [msg, setMsg] = useState<{ kind: "success" | "error"; text: string } | null>(null);
@@ -232,30 +265,38 @@ function PurchasesInner() {
         <div className="flex gap-1 rounded-lg border border-zinc-200 p-1 text-sm dark:border-zinc-800" role="tablist">
           {(["active", "closed", "history"] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-              className={`rounded-md px-3 py-1.5 ${tab === t ? "bg-zinc-200 font-medium dark:bg-zinc-800" : "text-zinc-500"}`}>
-              {{ active: "Open", closed: "Afgerond", history: "Bestellingen" }[t]}
+              className={`min-h-9 rounded-md px-3 py-1.5 ${tab === t ? "bg-zinc-200 font-medium dark:bg-zinc-800" : "text-zinc-500"}`}>
+              {{ active: "Open", closed: "Afgerond", history: "Bestellingen" }[t]}{t === "history" && history?.length ? ` (${history.length})` : ""}
             </button>
           ))}
         </div>
         <Button variant="secondary" onClick={() => setEditBudget(true)}>Budget aanpassen</Button>
       </div>
+      {tab === "history" && history && history.length > 0 && <div className="flex flex-wrap items-center gap-2">
+        <SearchBox value={query} onChange={setQuery} placeholder="Product, winkel of bestelnummer…" className="w-full sm:w-72" />
+        <SortSelect sort={sort} options={[["when", false, "Oudste eerst"], ["total", true, "Hoogste bedrag"], ["product", false, "Naam A-Z"]]} />
+        <div className="hidden flex-1 sm:block" />
+        <ExportButton name="bestellingen" rows={rows} columns={[
+          ["Besteld", (h) => excelDate(h.ordered_at)], ["Product", (h) => h.product], ["Winkel", (h) => h.shop], ["Aantal", (h) => h.quantity], ["Per stuk", (h) => inEuros(h.unit_price_cents)],
+          ["Verzending", (h) => inEuros(h.shipping_cents)], ["Totaal", (h) => inEuros(h.total_cents)], ["Bestelnummer", (h) => h.order_reference]]} />
+      </div>}
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       {error && <LoadError text={error} retry={reload} />}
       {!data && !error && <Loading />}
 
       {tab !== "history" && data && data.length === 0 && (
-        <EmptyState>{tab === "active" ? "Geen open aankopen. Zet er hier een klaar, of begin bij de Kansenscanner." : "Nog geen afgeronde aankopen."}</EmptyState>
+        <EmptyState action={tab === "active" && <Button onClick={() => setCreating(true)}>Aankoop klaarzetten</Button>}>{tab === "active" ? "Geen open aankopen. Zet er hier een klaar, of begin bij de Kansenscanner." : "Nog geen afgeronde aankopen."}</EmptyState>
       )}
       {tab !== "history" && data?.map((p) => <PurchaseCard key={p.id} p={p} act={act} open={(kind, x) => setDialog({ kind, p: x })} />)}
 
       {tab === "history" && (history && history.length > 0 ? (
         <Table>
-          <thead><tr><th>Besteld</th><th>Product</th><th>Winkel</th><th className="text-right">Aantal</th><th className="text-right">Per stuk</th><th className="text-right">Verzending</th><th className="text-right">Totaal</th><th>Bestelnr.</th></tr></thead>
-          <tbody>{history.map((h) => (
-            <tr key={h.id}><td>{formatDateTime(h.ordered_at)}</td><td>{h.product} {h.is_demo && <DemoBadge />}</td><td>{h.shop ?? "—"}</td>
+          <thead><tr><SortTh by="product" sort={sort}>Product</SortTh><SortTh by="when" sort={sort}>Besteld</SortTh><SortTh by="shop" sort={sort}>Winkel</SortTh><SortTh by="quantity" sort={sort} right>Aantal</SortTh><SortTh by="unit" sort={sort} right>Per stuk</SortTh><th className="text-right">Verzending</th><SortTh by="total" sort={sort} right>Totaal</SortTh><th>Bestelnr.</th></tr></thead>
+          <tbody>{rows.map((h) => (
+            <tr key={h.id}><td className="font-medium">{h.product} {h.is_demo && <DemoBadge />}</td><td>{formatDateTime(h.ordered_at)}</td><td>{h.shop ?? "—"}</td>
               <td className="text-right tabular-nums">{h.quantity}</td><td className="text-right tabular-nums">{formatMoney(h.unit_price_cents)}</td>
               <td className="text-right tabular-nums">{formatMoney(h.shipping_cents)}</td><td className="text-right font-medium tabular-nums">{formatMoney(h.total_cents)}</td>
-              <td>{h.order_reference ?? "—"}</td></tr>
+              <td>{h.order_reference ? <>{h.order_reference}<CopyButton text={h.order_reference} what="Bestelnummer" /></> : "—"}</td></tr>
           ))}</tbody>
         </Table>
       ) : <EmptyState>Nog geen bestellingen vastgelegd.</EmptyState>)}
@@ -272,6 +313,10 @@ function PurchasesInner() {
   );
 }
 
+function FromLink() {
+  return <PurchasesInner key={useSearchParams().toString()} />;
+}
+
 export default function PurchasesPage() {
-  return <Suspense><PurchasesInner /></Suspense>;
+  return <Suspense fallback={<Loading />}><FromLink /></Suspense>;
 }

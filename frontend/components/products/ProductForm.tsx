@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { Search } from "lucide-react";
-import { Alert, Badge, Button, Checkbox, Input, Select, Textarea } from "@/components/ui";
-import { api, centsToEuros, eurosToCents } from "@/lib/api";
+import { Alert, Badge, Button, Checkbox, Input, Select, Textarea, FormActions } from "@/components/ui";
+import { api, centsToEuros, eurosToCents, categoryLabel, formatMoney } from "@/lib/api";
 import { LANGUAGES, type Category, type MatchResult, type PokemonSet, type Product } from "@/lib/types";
 
 type F = Record<
@@ -11,15 +11,30 @@ type F = Record<
   "resale" | "desired_quantity" | "max_quantity" | "priority" | "notes" | "ean" | "product_code", string
 > & { is_monitored: boolean; monitor_on_release: boolean };
 
+const LAST_LANGUAGE = "lt-last-language";
+function lastLanguage(): string {
+  try { return localStorage.getItem(LAST_LANGUAGE) ?? "EN"; } catch { return "EN"; }
+}
+
+/** The last digit of a barcode is a check on the others, so a typing mistake can be seen. */
+function eanProblem(ean: string): string | null {
+  const digits = ean.replace(/\s/g, "");
+  if (!digits) return null;
+  if (!/^\d+$/.test(digits)) return "Een EAN bestaat alleen uit cijfers.";
+  if (![8, 12, 13, 14].includes(digits.length)) return `Een EAN heeft meestal 13 cijfers, dit zijn er ${digits.length}.`;
+  const sum = [...digits].reverse().slice(1).reduce((total, d, i) => total + Number(d) * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === Number(digits[digits.length - 1]) ? null : "Deze EAN klopt niet helemaal. Kijk de cijfers nog eens na.";
+}
+
 function toForm(p?: Product): F {
   return {
     name: p?.name ?? "", set_id: p?.set_id?.toString() ?? "", category_id: p?.category_id?.toString() ?? "",
-    language: p?.language ?? "EN", variant: p?.variant ?? "", image_url: p?.image_url ?? "",
+    language: p?.language ?? lastLanguage(), variant: p?.variant ?? "", image_url: p?.image_url ?? "",
     release_date: p?.release_date ?? "", target: centsToEuros(p?.target_price_cents), max: centsToEuros(p?.max_price_cents),
     resale: centsToEuros(p?.expected_resale_cents), desired_quantity: p?.desired_quantity?.toString() ?? "",
     max_quantity: p?.max_quantity?.toString() ?? "", priority: (p?.priority ?? 3).toString(), notes: p?.notes ?? "",
     ean: p?.ean ?? "", product_code: p?.product_code ?? "",
-    is_monitored: p?.is_monitored ?? false, monitor_on_release: p?.monitor_on_release ?? false,
+    is_monitored: p?.is_monitored ?? true, monitor_on_release: p?.monitor_on_release ?? false,
   };
 }
 
@@ -55,6 +70,10 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
       setError("Vul prijzen in zoals 54,99");
       return;
     }
+    if (money.target && money.max && money.target > money.max) {
+      setError("Je doelprijs is hoger dan je maximumprijs. Draai ze om of pas er een aan.");
+      return;
+    }
     setBusy(true);
     try {
       const body = {
@@ -68,6 +87,7 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
       const saved = await api<Product>(product ? `/api/products/${product.id}` : "/api/products", {
         method: product ? "PUT" : "POST", body: JSON.stringify(body),
       });
+      if (!product) try { localStorage.setItem(LAST_LANGUAGE, f.language); } catch { /* private mode */ }
       onSaved(saved);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Opslaan is niet gelukt");
@@ -86,13 +106,17 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
         <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Product</legend>
         <Input label="Productnaam" value={f.name} onChange={set("name")} required placeholder="Bijv. Prismatic Evolutions Elite Trainer Box" />
         <div className="grid gap-3 sm:grid-cols-3">
-          <Select label="Set" value={f.set_id} onChange={set("set_id")}>
+          <Select label="Set" value={f.set_id} onChange={(e) => {
+            // A set has one language and a release date: fill those in, unless something else was typed.
+            const chosen = sets.find((s) => String(s.id) === e.target.value);
+            setF({ ...f, set_id: e.target.value, language: chosen && !product ? chosen.language : f.language, release_date: f.release_date || (chosen?.release_date ?? "") });
+          }}>
             <option value="">Geen set</option>
             {sets.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.code} · {s.language})</option>)}
           </Select>
           <Select label="Producttype" value={f.category_id} onChange={set("category_id")}>
             <option value="">Kies…</option>
-            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {categories.map((c) => <option key={c.id} value={c.id}>{categoryLabel(c.name)}</option>)}
           </Select>
           <Select label="Taal" value={f.language} onChange={set("language")}>
             {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
@@ -108,7 +132,7 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
       <fieldset disabled={fixed} className="space-y-3 disabled:opacity-60">
         <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Herkenning</legend>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Input label="EAN / GTIN" value={f.ean} onChange={set("ean")} inputMode="numeric" placeholder="Barcode van 13 cijfers" />
+          <Input label="EAN / GTIN" value={f.ean} onChange={set("ean")} inputMode="numeric" placeholder="Barcode van 13 cijfers" hint={eanProblem(f.ean) ?? undefined} />
           <Input label="Officiële productcode" value={f.product_code} onChange={set("product_code")} />
         </div>
         <div className="flex items-center gap-3">
@@ -140,6 +164,9 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
           <Input label="Maximumprijs (€)" value={f.max} onChange={set("max")} inputMode="decimal" />
           <Input label="Verwachte verkoopprijs (€)" value={f.resale} onChange={set("resale")} inputMode="decimal" />
         </div>
+        {(eurosToCents(f.max) ?? 0) > 0 && (eurosToCents(f.resale) ?? 0) > 0 && (
+          <p className="text-xs text-zinc-500" role="status">Bij je maximumprijs blijft er vóór verkoopkosten {formatMoney(eurosToCents(f.resale)! - eurosToCents(f.max)!)} per stuk over.</p>
+        )}
         <div className="grid gap-3 sm:grid-cols-3">
           <Input label="Gewenst aantal" type="number" min={0} value={f.desired_quantity} onChange={set("desired_quantity")} />
           <Input label="Maximum aantal" type="number" min={0} value={f.max_quantity} onChange={set("max_quantity")} />
@@ -159,12 +186,12 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
           checked={f.monitor_on_release} onChange={(e) => setF({ ...f, monitor_on_release: e.target.checked })} />
       </fieldset>}
 
-      <Textarea label="Notities" value={f.notes} onChange={set("notes")} />
+      <Textarea label="Notities" maxLength={5000} value={f.notes} onChange={set("notes")} />
       {error && <Alert>{error}</Alert>}
-      <div className="flex justify-end gap-2">
+      <FormActions>
         <Button type="button" variant="secondary" onClick={onCancel}>Annuleren</Button>
         <Button type="submit" disabled={busy}>{busy ? "Opslaan…" : "Product opslaan"}</Button>
-      </div>
+      </FormActions>
     </form>
   );
 }

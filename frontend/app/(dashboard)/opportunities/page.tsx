@@ -3,10 +3,12 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Alert, Badge, Button, Checkbox, DemoBadge, EmptyState, LoadError, Loading, PageHeader, Select, Table } from "@/components/ui";
+import { Alert, Badge, Button, Checkbox, DemoBadge, EmptyState, LoadError, Loading, PageHeader, Select, Table, Amount } from "@/components/ui";
 import { api, formatMoney, formatPct, timeAgo } from "@/lib/api";
 import type { Opportunity } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
+import { ExportButton, FilterSummary, SearchBox, SortSelect, SortTh } from "@/components/List";
+import { inEuros, matches, useSaved, useSort } from "@/lib/list";
 
 const STATUS_TONE: Record<Opportunity["status"], "green" | "blue" | "gray" | "amber" | "red"> = {
   excellent: "green", interesting: "blue", neutral: "gray", risky: "amber", not_profitable: "red", insufficient_data: "gray",
@@ -57,7 +59,7 @@ function Breakdown({ o }: { o: Opportunity }) {
                 const r = o.scenarios![k];
                 return <tr key={k} className="border-t border-zinc-100 dark:border-zinc-800"><td>{{ conservative: "laag is", normal: "normaal is", optimistic: "hoog is" }[k]}</td>
                   <td className="text-right tabular-nums">{formatMoney(r.inputs.resale_price_cents)}</td>
-                  <td className={`text-right tabular-nums ${r.net_profit_cents >= 0 ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>{formatMoney(r.net_profit_cents)}</td>
+                  <td className="text-right tabular-nums"><Amount cents={r.net_profit_cents} /></td>
                   <td className="text-right tabular-nums">{formatPct(r.margin_pct)}</td><td className="text-right tabular-nums">{formatPct(r.roi_pct)}</td></tr>;
               })}</tbody>
             </table>
@@ -80,28 +82,40 @@ function Breakdown({ o }: { o: Opportunity }) {
 }
 
 export default function OpportunitiesPage() {
-  const [monitoredOnly, setMonitoredOnly] = useState(false);
+  const [monitoredOnly, setMonitoredOnly] = useSaved("kansen-gevolgd", false);
   const { data, error, reload } = useApi<Opportunity[]>(`/api/opportunities?monitored_only=${monitoredOnly}`);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useSaved("kansen-status", "");
+  const [query, setQuery] = useSaved("kansen-zoek", "");
   const [open, setOpen] = useState<number | null>(null);
-  const rows = useMemo(() => (data ?? []).filter((o) => !status || o.status === status), [data, status]);
+  const found = useMemo(() => (data ?? []).filter((o) => (!status || (status === "good" ? o.status === "excellent" || o.status === "interesting" : o.status === status)) && matches(query, o.product, o.language, o.purchase?.shop)), [data, status, query]);
+  const [rows, sort] = useSort("kansen", found, {
+    product: (o) => o.product, score: (o) => o.score, status: (o) => o.status_label, buy: (o) => o.purchase?.price_cents, sold: (o) => o.market.completed_sales?.median_cents,
+    profit: (o) => o.scenarios?.normal.net_profit_cents, roi: (o) => o.scenarios?.normal.roi_pct,
+  });
   return (
     <div className="space-y-5">
       <PageHeader title="Kansenscanner"
         description="Elk product krijgt een score van 0 tot 100. Klik op een product om te zien waarom. Zonder bekende verkopen wordt een product nooit beter dan neutraal." />
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="w-52"><Select aria-label="Filter op beoordeling" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">Alle beoordelingen</option><option value="excellent">Uitstekende kans</option><option value="interesting">Interessant</option>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <SearchBox value={query} onChange={setQuery} placeholder="Product of winkel…" className="w-full sm:w-64" />
+        <div className="min-w-36 flex-1 sm:w-56 sm:flex-none"><Select aria-label="Filter op beoordeling" value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">Alle beoordelingen</option><option value="good">Alle goede kansen</option><option value="excellent">Uitstekende kans</option><option value="interesting">Interessant</option>
           <option value="neutral">Neutraal</option><option value="risky">Riskant</option><option value="not_profitable">Geen winst</option><option value="insufficient_data">Te weinig gegevens</option>
         </Select></div>
         <Checkbox label="Alleen gevolgde producten" checked={monitoredOnly} onChange={(e) => setMonitoredOnly(e.target.checked)} />
+        <SortSelect sort={sort} options={[["profit", true, "Meeste winst"], ["roi", true, "Hoogste rendement"], ["buy", false, "Laagste inkoop"], ["product", false, "Naam A-Z"]]} />
+        <div className="hidden flex-1 sm:block" />
+        <ExportButton name="kansen" rows={rows} columns={[
+          ["Product", (o) => o.product], ["Taal", (o) => o.language], ["Score", (o) => o.score], ["Beoordeling", (o) => o.status_label], ["Winkel", (o) => o.purchase?.shop], ["Inkoop", (o) => inEuros(o.purchase?.price_cents)],
+          ["Verkocht voor", (o) => inEuros(o.market.completed_sales?.median_cents)], ["Nettowinst", (o) => inEuros(o.scenarios?.normal.net_profit_cents)], ["Rendement %", (o) => o.scenarios?.normal.roi_pct]]} />
       </div>
+      {data && data.length > 0 && <FilterSummary shown={rows.length} total={data.length} one="product" many="producten" clear={status || query || monitoredOnly ? () => { setStatus(""); setQuery(""); setMonitoredOnly(false); } : undefined} />}
       {error && <LoadError text={error} retry={reload} />}
       {!data && !error && <Loading />}
-      {data && rows.length === 0 && <EmptyState>Geen producten gevonden.</EmptyState>}
+      {data && rows.length === 0 && <EmptyState>{data.length ? "Geen producten met deze filters." : "Nog geen producten. Voeg ze toe bij Producten, dan beoordeelt de app ze."}</EmptyState>}
       {rows.length > 0 && (
         <Table>
-          <thead><tr><th></th><th>Product</th><th>Score</th><th>Beoordeling</th><th className="text-right">Inkoop</th><th className="text-right">Verkocht voor</th><th className="text-right">Nettowinst</th><th className="text-right">Rendement</th></tr></thead>
+          <thead><tr><th></th><SortTh by="product" sort={sort}>Product</SortTh><SortTh by="score" sort={sort}>Score</SortTh><SortTh by="status" sort={sort}>Beoordeling</SortTh><SortTh by="buy" sort={sort} right>Inkoop</SortTh><SortTh by="sold" sort={sort} right>Verkocht voor</SortTh><SortTh by="profit" sort={sort} right>Nettowinst</SortTh><SortTh by="roi" sort={sort} right>Rendement</SortTh></tr></thead>
           <tbody>
             {rows.map((o) => (
               <Fragment key={o.product_id}>
@@ -113,7 +127,7 @@ export default function OpportunitiesPage() {
                   <td><Badge tone={STATUS_TONE[o.status]}>{o.status_label}</Badge></td>
                   <td className="text-right tabular-nums">{o.purchase ? formatMoney(o.purchase.price_cents) : "—"}{o.purchase && !o.purchase.actual && <div className="text-[11px] text-zinc-500">doelprijs, niet op voorraad</div>}</td>
                   <td className="text-right tabular-nums">{formatMoney(o.market.completed_sales?.median_cents)}</td>
-                  <td className="text-right tabular-nums">{o.scenarios ? formatMoney(o.scenarios.normal.net_profit_cents) : "—"}</td>
+                  <td className="text-right tabular-nums"><Amount cents={o.scenarios?.normal.net_profit_cents} /></td>
                   <td className="text-right tabular-nums">{o.scenarios?.normal.roi_pct != null ? formatPct(Math.round(o.scenarios.normal.roi_pct)) : "—"}</td>
                 </tr>
                 {open === o.product_id && <tr><td></td><td colSpan={7} className="bg-zinc-50/60 py-4 dark:bg-zinc-950/40">

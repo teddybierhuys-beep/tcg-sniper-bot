@@ -147,10 +147,17 @@ def live_stock(db: Session = Depends(get_db)) -> list[dict]:
     counts = {(pid, sid): n for pid, sid, n in db.execute(
         select(StockSnapshot.product_id, StockSnapshot.shop_id, func.count()).group_by(
             StockSnapshot.product_id, StockSnapshot.shop_id))}
+    # The last two checks of every link in one question, instead of one question per link.
+    nr = func.row_number().over(partition_by=(StockSnapshot.product_id, StockSnapshot.shop_id),
+                                order_by=(StockSnapshot.observed_at.desc(), StockSnapshot.id.desc())).label("nr")
+    numbered = select(StockSnapshot.id, nr).subquery()
+    newest: dict[tuple[int, int], list[StockSnapshot]] = {}
+    for snap in db.scalars(select(StockSnapshot).join(numbered, numbered.c.id == StockSnapshot.id)
+                           .where(numbered.c.nr <= 2).order_by(numbered.c.nr)):
+        newest.setdefault((snap.product_id, snap.shop_id), []).append(snap)
     out = []
     for w, p, s in rows:
-        snaps = db.scalars(select(StockSnapshot).where(StockSnapshot.product_id == p.id, StockSnapshot.shop_id == s.id)
-                           .order_by(StockSnapshot.observed_at.desc()).limit(2)).all()
+        snaps = newest.get((p.id, s.id), [])
         last = snaps[0] if snaps else None
         prev = snaps[1] if len(snaps) > 1 else None
         state, why = scanner_state(s)
@@ -170,14 +177,35 @@ def live_stock(db: Session = Depends(get_db)) -> list[dict]:
 
 
 @router.get("/notifications")
-def notifications(db: Session = Depends(get_db), limit: int = Query(default=30, ge=1, le=200)) -> list[dict]:
-    rows = db.execute(select(Notification, Product.name, Shop.name)
-                      .outerjoin(Product, Product.id == Notification.product_id)
-                      .outerjoin(Shop, Shop.id == Notification.shop_id)
-                      .order_by(Notification.created_at.desc()).limit(limit)).all()
+def notifications(db: Session = Depends(get_db), limit: int = Query(default=30, ge=1, le=200),
+                  category: str | None = Query(default=None, max_length=40), unread: bool = False) -> list[dict]:
+    stmt = (select(Notification, Product.name, Shop.name)
+            .outerjoin(Product, Product.id == Notification.product_id)
+            .outerjoin(Shop, Shop.id == Notification.shop_id)
+            .order_by(Notification.created_at.desc()).limit(limit))
+    if category:
+        stmt = stmt.where(Notification.category == category)
+    if unread:
+        stmt = stmt.where(Notification.read_at.is_(None))
+    rows = db.execute(stmt).all()
     return [{"id": n.id, "category": n.category, "title": n.title, "body": n.body, "url": n.url,
              "product": pn, "shop": sn, "created_at": _iso(n.created_at), "sent_at": _iso(n.sent_at),
              "read_at": _iso(n.read_at), "is_demo": n.is_demo} for n, pn, sn in rows]
+
+
+@router.get("/notifications/unread-count")
+def unread_count(db: Session = Depends(get_db)) -> dict:
+    """For the number next to the bell. Same kinds of alerts as the tile on the overview."""
+    return {"unread": db.scalar(select(func.count(Notification.id)).where(
+        Notification.read_at.is_(None), Notification.category.in_(("new_listing", "restock", "price_drop"))))}
+
+
+@router.post("/notifications/{notification_id}/read", status_code=204)
+def mark_read(notification_id: int, db: Session = Depends(get_db)) -> None:
+    n = get_or_404(db, Notification, notification_id, "Melding")
+    if n.read_at is None:
+        n.read_at = datetime.now(timezone.utc)
+        db.commit()
 
 
 @router.post("/notifications/read-all")

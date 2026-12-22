@@ -1,10 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { ExportButton, FilterSummary, SearchBox, SortSelect, SortTh } from "@/components/List";
 import { CheckCircle2, Eye, Plus, ScrollText, TrendingUp, XCircle } from "lucide-react";
 import { Modal } from "@/components/Modal";
-import { Alert, Badge, Button, DemoBadge, EmptyState, LoadError, Loading, PageHeader, Select, StatTile, Table, Textarea } from "@/components/ui";
-import { api, formatDateTime, formatMoney, formatPct } from "@/lib/api";
+import { Alert, Amount, Badge, Button, DemoBadge, EmptyState, LoadError, Loading, PageHeader, Select, StatTile, Table, Textarea } from "@/components/ui";
+import { api, formatDateTime, formatMoney, formatPct, parseTime } from "@/lib/api";
+import { excelDate, inEuros, matches, useSaved, useSort } from "@/lib/list";
 import type { Deal, DealsData, Product } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 import { confirmAction, toast } from "@/lib/feedback";
@@ -13,10 +16,7 @@ const DECISION: Record<Deal["decision"], { label: string; tone: "green" | "gray"
   bought: { label: "Gekocht", tone: "green" }, skipped: { label: "Overgeslagen", tone: "gray" }, watching: { label: "In de gaten houden", tone: "blue" },
 };
 
-function Signed({ cents }: { cents: number | null | undefined }) {
-  if (cents === null || cents === undefined) return <span className="text-zinc-500">—</span>;
-  return <span className={cents >= 0 ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}>{cents > 0 ? "+" : ""}{formatMoney(cents)}</span>;
-}
+const Signed = ({ cents }: { cents: number | null | undefined }) => <Amount cents={cents} sign />;
 
 function Hindsight({ d }: { d: Deal }) {
   const r = d.retro;
@@ -64,10 +64,17 @@ function DecisionForm({ deal, onDone }: { deal?: Deal; onDone: () => void }) {
   );
 }
 
-export default function DealsPage() {
-  const [filter, setFilter] = useState("");
+function Deals() {
+  const params = useSearchParams();
+  const [filter, setFilter] = useSaved("beslissingen-soort", "");
+  const [query, setQuery] = useState("");
   const { data, error, reload } = useApi<DealsData>(`/api/deals${filter ? `?decision=${filter}` : ""}`);
-  const [editing, setEditing] = useState<Deal | "new" | null>(null);
+  const [editing, setEditing] = useState<Deal | "new" | null>(params.has("nieuw") ? "new" : null);
+  const found = useMemo(() => (data?.deals ?? []).filter((d) => matches(query, d.product, d.shop, d.reason)), [data, query]);
+  const [rows, sort] = useSort("beslissingen", found, {
+    when: (d) => parseTime(d.decided_at).getTime(), product: (d) => d.product, decision: (d) => DECISION[d.decision].label, score: (d) => d.score,
+    buy: (d) => d.buy_price_cents, profit: (d) => d.expected_profit_cents, change: (d) => d.retro.median_change_pct,
+  });
   const s = data?.summary;
   return (
     <div className="space-y-5">
@@ -82,20 +89,30 @@ export default function DealsPage() {
           <StatTile label="Vergeleken met verwacht" icon={Eye} value={<Signed cents={s.avg_vs_expected_per_unit_cents} />} hint="Gemiddeld verschil per stuk" />
         </div>
       )}
-      <div className="w-48"><Select aria-label="Filter op beslissing" value={filter} onChange={(e) => setFilter(e.target.value)}>
+      <div className="flex flex-wrap gap-2">
+      <SearchBox value={query} onChange={setQuery} placeholder="Product, winkel of reden…" className="w-full sm:w-64" />
+      <div className="min-w-36 flex-1 sm:w-48 sm:flex-none"><Select aria-label="Filter op beslissing" value={filter} onChange={(e) => setFilter(e.target.value)}>
         <option value="">Alle beslissingen</option><option value="bought">Gekocht</option><option value="skipped">Overgeslagen</option><option value="watching">In de gaten houden</option>
       </Select></div>
+      <SortSelect sort={sort} options={[["when", false, "Oudste eerst"], ["score", true, "Hoogste score"], ["profit", true, "Meeste winst"], ["product", false, "Naam A-Z"]]} />
+      <div className="hidden flex-1 sm:block" />
+      <ExportButton name="beslissingen" rows={rows} columns={[
+        ["Wanneer", (d) => excelDate(d.decided_at)], ["Product", (d) => d.product], ["Winkel", (d) => d.shop], ["Beslissing", (d) => DECISION[d.decision].label], ["Waarom", (d) => d.reason],
+        ["Score", (d) => d.score], ["Inkoop", (d) => inEuros(d.buy_price_cents)], ["Verwachte winst per stuk", (d) => inEuros(d.expected_profit_cents)],
+        ["Marktprijs toen", (d) => inEuros(d.market_median_cents)], ["Marktprijs nu", (d) => inEuros(d.retro.market_median_now_cents)]]} />
+      </div>
+      {data && data.deals.length > 0 && <FilterSummary shown={rows.length} total={data.deals.length} one="beslissing" many="beslissingen" clear={query || filter ? () => { setQuery(""); setFilter(""); } : undefined} />}
       {error && <LoadError text={error} retry={reload} />}
       {!data && !error && <Loading />}
-      {data && data.deals.length === 0 && <EmptyState>Nog geen beslissingen. Leg een bestelling vast bij Aankopen of sla iets over bij de Kansenscanner.</EmptyState>}
-      {data && data.deals.length > 0 && (
+      {data && data.deals.length === 0 && <EmptyState action={<Button onClick={() => setEditing("new")}>Beslissing vastleggen</Button>}>{filter ? "Geen beslissingen van deze soort." : "Nog geen beslissingen."} Leg een bestelling vast bij Aankopen of sla iets over bij de Kansenscanner.</EmptyState>}
+      {rows.length > 0 && (
         <Table>
-          <thead><tr><th>Wanneer</th><th>Product</th><th>Beslissing</th><th className="text-right">Score toen</th><th className="text-right">Inkoop</th><th className="text-right">Verw. winst p.st.</th><th className="text-right">Marktprijs toen en nu</th><th>Achteraf</th><th></th></tr></thead>
-          <tbody>{data.deals.map((d) => (
+          <thead><tr><SortTh by="product" sort={sort}>Product</SortTh><SortTh by="when" sort={sort}>Wanneer</SortTh><SortTh by="decision" sort={sort}>Beslissing</SortTh><SortTh by="score" sort={sort} right>Score toen</SortTh><SortTh by="buy" sort={sort} right>Inkoop</SortTh><SortTh by="profit" sort={sort} right>Verw. winst p.st.</SortTh><SortTh by="change" sort={sort} right>Marktprijs toen en nu</SortTh><th>Achteraf</th><th></th></tr></thead>
+          <tbody>{rows.map((d) => (
             <tr key={d.id}>
-              <td className="whitespace-nowrap text-xs">{formatDateTime(d.decided_at)}</td>
               <td><span className="font-medium">{d.product}</span> <span className="text-xs text-zinc-500">({d.language})</span> {d.is_demo && <DemoBadge />}
                 <div className="text-xs text-zinc-500">{d.shop ?? ""}{d.reason ? `${d.shop ? " · " : ""}${d.reason}` : ""}</div></td>
+              <td className="whitespace-nowrap text-xs">{formatDateTime(d.decided_at)}</td>
               <td><Badge tone={DECISION[d.decision].tone}>{DECISION[d.decision].label}</Badge></td>
               <td className="text-right tabular-nums">{d.score ?? "—"}</td>
               <td className="text-right tabular-nums">{formatMoney(d.buy_price_cents)}</td>
@@ -116,4 +133,13 @@ export default function DealsPage() {
         <DecisionForm deal={editing === "new" ? undefined : editing} onDone={() => { setEditing(null); toast("Beslissing opgeslagen."); void reload(); }} /></Modal>}
     </div>
   );
+}
+
+function FromLink() {
+  // Opened from the search window: another link starts the page afresh.
+  return <Deals key={useSearchParams().toString()} />;
+}
+
+export default function DealsPage() {
+  return <Suspense fallback={<Loading />}><FromLink /></Suspense>;
 }
