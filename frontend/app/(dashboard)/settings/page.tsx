@@ -5,22 +5,25 @@ import { TwoStepCard } from "@/components/security/TwoStepCard";
 
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
-import { Alert, Button, Card, Input } from "@/components/ui";
-import { setTheme, useTheme } from "@/components/ThemeToggle";
+import { Alert, Button, Card, Input, Loading, PageHeader } from "@/components/ui";
+import { savedTheme, setTheme, type ThemeChoice } from "@/components/ThemeToggle";
 import { api, centsToEuros, eurosToCents } from "@/lib/api";
 import type { AppSettings } from "@/lib/types";
+import { confirmAction } from "@/lib/feedback";
 
 type Settings = AppSettings;
 
 export default function SettingsPage() {
-  const theme = useTheme();
   const admin = Boolean(useAuth().status?.is_platform_admin);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
-  const [pw, setPw] = useState({ current: "", next: "" });
+  const [pw, setPw] = useState({ current: "", next: "", again: "" });
+  const [choice, setChoice] = useState<ThemeChoice>("dark");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser storage once
+    setChoice(savedTheme());
     api<Settings>("/api/settings").then(setSettings).catch((e) => setMsg({ kind: "error", text: e.message }));
   }, []);
 
@@ -30,62 +33,63 @@ export default function SettingsPage() {
     try {
       setMsg({ kind: "success", text: await action() });
     } catch (e) {
-      setMsg({ kind: "error", text: e instanceof Error ? e.message : "Something went wrong" });
+      setMsg({ kind: "error", text: e instanceof Error ? e.message : "Er ging iets mis" });
     } finally {
       setBusy(false);
     }
   }
 
-  async function changeTheme(next: "dark" | "light") {
+  function changeTheme(next: ThemeChoice) {
     setTheme(next);
-    await run(async () => {
-      setSettings(await api<Settings>("/api/settings", { method: "PUT", body: JSON.stringify({ theme: next }) }));
-      return `Theme set to ${next}.`;
-    });
+    setChoice(next);
   }
 
   return (
     <div className="max-w-2xl space-y-6">
-      <h1 className="text-xl font-semibold">Settings</h1>
+      <PageHeader title="Instellingen" description="Uiterlijk, kosten, wachtwoord en meldingen." />
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
 
-      <Card title="General">
+      <Card title="Algemeen">
         {settings ? (
           <dl className="grid grid-cols-2 gap-y-2 text-sm">
-            <dt className="text-zinc-500">Currency</dt><dd>{settings.currency}</dd>
-            <dt className="text-zinc-500">Country</dt><dd>{settings.country}</dd>
-            <dt className="text-zinc-500">Time zone</dt><dd>{settings.timezone}</dd>
+            <dt className="text-zinc-500">Valuta</dt><dd>{settings.currency === "EUR" ? "Euro (€)" : settings.currency}</dd>
+            <dt className="text-zinc-500">Land</dt><dd>{settings.country === "NL" ? "Nederland" : settings.country}</dd>
+            <dt className="text-zinc-500">Tijdzone</dt><dd>{settings.timezone}</dd>
           </dl>
-        ) : <p className="text-sm text-zinc-500">Loading…</p>}
-        <div className="mt-4 flex gap-2">
-          <Button variant={theme === "dark" ? "primary" : "secondary"} onClick={() => void changeTheme("dark")}>Dark theme</Button>
-          <Button variant={theme === "light" ? "primary" : "secondary"} onClick={() => void changeTheme("light")}>Light theme</Button>
+        ) : <Loading rows={1} />}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {([["dark", "Donker"], ["light", "Licht"], ["system", "Zoals mijn apparaat"]] as const).map(([k, label]) => (
+            <Button key={k} variant={choice === k ? "primary" : "secondary"} aria-pressed={choice === k} onClick={() => changeTheme(k)}>{label}</Button>
+          ))}
         </div>
       </Card>
 
-      {settings && <ProfitDefaults settings={settings} onSaved={(s) => { setSettings(s); setMsg({ kind: "success", text: "Profit assumptions saved." }); }}
+      {settings && <ProfitDefaults settings={settings} onSaved={(s) => { setSettings(s); setMsg({ kind: "success", text: "Kosten en winsteisen opgeslagen." }); }}
         onError={(t) => setMsg({ kind: "error", text: t })} />}
 
-      <Card title="Change password" subtitle="You will stay logged in here; other devices are logged out.">
+      <Card title="Wachtwoord wijzigen" subtitle="Je blijft hier ingelogd. Op andere apparaten moet je opnieuw inloggen.">
         <form
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
+            if (pw.next !== pw.again) { setMsg({ kind: "error", text: "De twee nieuwe wachtwoorden zijn niet hetzelfde." }); return; }
             void run(async () => {
               await api("/api/auth/change-password", {
                 method: "POST",
                 body: JSON.stringify({ current_password: pw.current, new_password: pw.next }),
               });
-              setPw({ current: "", next: "" });
-              return "Password changed.";
+              setPw({ current: "", next: "", again: "" });
+              return "Wachtwoord gewijzigd.";
             });
           }}
         >
-          <Input label="Current password" type="password" autoComplete="current-password" value={pw.current}
+          <Input label="Huidig wachtwoord" type="password" autoComplete="current-password" value={pw.current}
             onChange={(e) => setPw({ ...pw, current: e.target.value })} required />
-          <Input label="New password (min. 10 characters)" type="password" autoComplete="new-password" minLength={10}
+          <Input label="Nieuw wachtwoord (minstens 10 tekens)" type="password" autoComplete="new-password" minLength={10}
             value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} required />
-          <Button type="submit" disabled={busy}>Change password</Button>
+          <Input label="Nieuw wachtwoord nog een keer" type="password" autoComplete="new-password"
+            value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} required />
+          <Button type="submit" disabled={busy}>Wachtwoord wijzigen</Button>
         </form>
       </Card>
 
@@ -93,18 +97,19 @@ export default function SettingsPage() {
 
       <TelegramCard />
 
-      {admin && <Card title="Demo data" subtitle="Fictional example data so you can explore the dashboard. Always labelled DEMO; never mixed into real calculations.">
+      {admin && <Card title="Voorbeeldgegevens" subtitle="Verzonnen gegevens om de app te leren kennen. Er staat altijd “voorbeeld” bij en ze tellen niet mee in je echte cijfers.">
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" disabled={busy}
-            onClick={() => void run(async () => { await api("/api/demo/seed", { method: "POST" }); return "Demo data loaded. Open Overview to see it."; })}>
-            Load demo data
+            onClick={() => void run(async () => { await api("/api/demo/seed", { method: "POST" }); return "Voorbeeldgegevens geladen. Kijk bij Overzicht."; })}>
+            Voorbeeldgegevens laden
           </Button>
           <Button variant="danger" disabled={busy}
             onClick={() => void run(async () => {
+              if (!(await confirmAction("Alle voorbeeldgegevens verwijderen? Je echte gegevens blijven staan."))) return "Niets veranderd.";
               const r = await api<{ removed_rows: number }>("/api/demo", { method: "DELETE" });
-              return `Removed ${r.removed_rows} demo rows. Your real data was not touched.`;
+              return `${r.removed_rows} voorbeeldregels verwijderd. Je echte gegevens zijn niet veranderd.`;
             })}>
-            Remove all demo data
+            Voorbeeldgegevens verwijderen
           </Button>
         </div>
       </Card>}
@@ -121,28 +126,28 @@ function ProfitDefaults({ settings, onSaved, onError }: { settings: AppSettings;
   const num = (s: string) => Number(s.replace(",", "."));
   const field = (k: keyof typeof f, label: string) => <Input label={label} value={f[k]} inputMode="decimal" onChange={(e) => setF({ ...f, [k]: e.target.value })} />;
   return (
-    <Card title="Profit assumptions & opportunity thresholds" subtitle="Used by the Opportunity Scanner and as defaults in the Profit Calculator. These are your assumptions, not facts: check the fees of the platform you sell on.">
+    <Card title="Kosten en winsteisen" subtitle="De Kansenscanner en de Winstrekenaar rekenen hiermee. Controleer de kosten van het platform waarop je verkoopt.">
       <form className="space-y-3" onSubmit={async (e) => {
         e.preventDefault();
         const cents = [f.payFixed, f.ship, f.pack, f.other, f.minProfit].map((v) => eurosToCents(v) ?? 0);
         const nums = [f.fee, f.payPct, f.tax, f.minMargin, f.minRoi].map(num);
-        if (cents.some(Number.isNaN) || nums.some(Number.isNaN)) return onError("Use numbers like 5 or 4,95");
+        if (cents.some(Number.isNaN) || nums.some(Number.isNaN)) return onError("Vul getallen in zoals 5 of 4,95");
         try {
           onSaved(await api<AppSettings>("/api/settings", { method: "PUT", body: JSON.stringify({
             marketplace_fee_pct: nums[0], payment_fee_pct: nums[1], tax_pct: nums[2], min_margin_pct: nums[3], min_roi_pct: nums[4],
             payment_fee_fixed_cents: cents[0], outbound_shipping_cents: cents[1], packaging_cents: cents[2], other_costs_cents: cents[3], min_profit_cents: cents[4] }) }));
-        } catch (err) { onError(err instanceof Error ? err.message : "Could not save"); }
+        } catch (err) { onError(err instanceof Error ? err.message : "Opslaan is niet gelukt"); }
       }}>
         <div className="grid gap-2 sm:grid-cols-3">
-          {field("fee", "Marketplace fee %")}{field("payPct", "Payment fee %")}{field("payFixed", "Payment fee € / sale")}
-          {field("ship", "Shipping to buyer €")}{field("pack", "Packaging €")}{field("other", "Other costs €")}
-          {field("tax", "Tax % of profit (assumption)")}
+          {field("fee", "Commissie %")}{field("payPct", "Betaalkosten %")}{field("payFixed", "Betaalkosten per verkoop €")}
+          {field("ship", "Verzending naar koper €")}{field("pack", "Verpakking €")}{field("other", "Overige kosten €")}
+          {field("tax", "Belasting % van winst (schatting)")}
         </div>
-        <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Minimum requirements for a good opportunity</div>
+        <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Wanneer is iets een goede kans?</div>
         <div className="grid gap-2 sm:grid-cols-3">
-          {field("minProfit", "Min. net profit € / unit")}{field("minMargin", "Min. margin %")}{field("minRoi", "Min. ROI %")}
+          {field("minProfit", "Min. winst per stuk €")}{field("minMargin", "Min. marge %")}{field("minRoi", "Min. rendement %")}
         </div>
-        <Button type="submit">Save assumptions</Button>
+        <Button type="submit">Opslaan</Button>
       </form>
     </Card>
   );

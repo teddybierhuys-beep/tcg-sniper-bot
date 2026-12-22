@@ -16,7 +16,7 @@ work on one business's data (see scoped()).
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import event, or_, select
+from sqlalchemy import event, or_, select, true
 from sqlalchemy.orm import ORMExecuteState, Session, with_loader_criteria
 
 from app.models.workspace import SharedOrOwn, TenantScoped, Workspace
@@ -70,6 +70,18 @@ def is_platform(session: Session, workspace_id: int) -> bool:
         known[workspace_id] = bool(session.connection().execute(
             select(t.c.is_platform).where(t.c.id == workspace_id)).scalar())
     return known[workspace_id]
+
+
+def sees_demo(session: Session) -> bool:
+    """The made-up example data belongs to the app owner's own business. Customers never see it
+    between their real products."""
+    wid = current_workspace(session)
+    return wid is None or is_platform(session, wid)
+
+
+def without_demo(session: Session, model):
+    """Condition for lists: leaves out the example data for customers."""
+    return true() if sees_demo(session) else model.is_demo.is_(False)
 
 
 @event.listens_for(Session, "before_flush")

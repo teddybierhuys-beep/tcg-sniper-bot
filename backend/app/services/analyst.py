@@ -83,7 +83,7 @@ class AnalystError(Exception):
 def ask(db: Session, question: str, client: anthropic.Anthropic | None = None) -> dict:
     cfg = get_settings()
     if not cfg.anthropic_api_key and client is None:
-        raise AnalystError("The AI Analyst is off: set ANTHROPIC_API_KEY in backend/.env and restart the backend.")
+        raise AnalystError("De AI-analist staat uit: ANTHROPIC_API_KEY is niet ingesteld.")
     brief = build_brief(db)
     client = client or anthropic.Anthropic(api_key=cfg.anthropic_api_key)
     content = f"DATA BRIEF (JSON):\n{json.dumps(brief, ensure_ascii=False, sort_keys=True)}\n\nQUESTION:\n{question}"
@@ -98,18 +98,18 @@ def ask(db: Session, question: str, client: anthropic.Anthropic | None = None) -
             messages=[{"role": "user", "content": content}],
         )
     except anthropic.AuthenticationError as e:
-        raise AnalystError("The Anthropic API key was rejected. Check ANTHROPIC_API_KEY.") from e
+        raise AnalystError("De AI-analist kan niet inloggen. De beheerder moet ANTHROPIC_API_KEY controleren.") from e
     except anthropic.RateLimitError as e:
-        raise AnalystError("Anthropic rate limit reached. Try again in a minute.") from e
+        raise AnalystError("De AI-analist is even te druk. Probeer het over een minuut opnieuw.") from e
     except anthropic.APIStatusError as e:
-        raise AnalystError(f"The Anthropic API returned an error ({e.status_code}).") from e
+        raise AnalystError(f"De AI-analist gaf een fout ({e.status_code}). Probeer het later opnieuw.") from e
     except anthropic.APIConnectionError as e:
-        raise AnalystError("Could not reach the Anthropic API.") from e
+        raise AnalystError("De AI-analist is niet bereikbaar. Probeer het later opnieuw.") from e
     if response.stop_reason == "refusal":
-        return {"answer": "The model declined to answer this question.", "model": response.model, "brief": brief,
+        return {"answer": "De AI-analist wilde deze vraag niet beantwoorden.", "model": response.model, "brief": brief,
                 "refused": True}
     answer = "".join(b.text for b in response.content if b.type == "text").strip()
     if response.stop_reason == "max_tokens":
-        answer += "\n\n(The answer was cut off because it was too long.)"
+        answer += "\n\n(Het antwoord was te lang en is afgekapt.)"
     return {"answer": answer, "model": response.model, "brief": brief, "refused": False,
             "usage": {"input_tokens": response.usage.input_tokens, "output_tokens": response.usage.output_tokens}}

@@ -117,10 +117,10 @@ class ProductIn(BaseModel):
     def check_ranges(self):
         if self.target_price_cents is not None and self.max_price_cents is not None \
                 and self.max_price_cents < self.target_price_cents:
-            raise ValueError("Maximum purchase price cannot be lower than the target price")
+            raise ValueError("De maximumprijs kan niet lager zijn dan de doelprijs.")
         if self.desired_quantity is not None and self.max_quantity is not None \
                 and self.max_quantity < self.desired_quantity:
-            raise ValueError("Maximum quantity cannot be lower than the desired quantity")
+            raise ValueError("Het maximum aantal kan niet lager zijn dan het gewenste aantal.")
         return self
 
 

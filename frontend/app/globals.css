@@ -23,3 +23,31 @@
 body {
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
+
+/* A clear ring for people who use the keyboard. */
+:where(a, button, summary, input, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 2px;
+}
+
+/* Tables become cards on a phone: one line per value, with the column name in front. */
+@media (max-width: 639px) {
+  .stack-table > table,
+  .stack-table > table > tbody,
+  .stack-table > table > tbody > tr,
+  .stack-table > table > tbody > tr > td { display: block; width: 100%; }
+  .stack-table > table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stack-table > table > tbody > tr { padding: 0.625rem 0; }
+  .stack-table > table > tbody > tr > td { display: flow-root; padding: 0.2rem 1rem; text-align: right; overflow-wrap: anywhere; }
+  .stack-table > table > tbody > tr > td[data-title] { text-align: left; padding-bottom: 0.375rem; }
+  .stack-table > table > tbody > tr > td[data-wide] { text-align: left; overflow-x: auto; }
+  .stack-table > table > tbody > tr > td[data-label]:not([data-label=""])::before {
+    content: attr(data-label); float: left; margin-right: 1rem; font-size: 0.75rem; line-height: 1.25rem; color: var(--axis-text);
+  }
+  .stack-table > table > tbody > tr > td:empty,
+  .stack-table > table > tbody > tr > td.phone-hide { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

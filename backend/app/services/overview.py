@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.database.tenancy import sees_demo, without_demo
 from app.models import (
     ConnectionStatus, Notification, PokemonSet, PriceHistory, Product, ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus,
 )
@@ -37,11 +38,11 @@ def latest_snapshots(db: Session) -> list[StockSnapshot]:
     ).all()
 
 
-def _per_day(db: Session, moment, value, since: datetime) -> list[tuple[date, object, int]]:
+def _per_day(db: Session, model, moment, value, since: datetime) -> list[tuple[date, object, int]]:
     """How often each value was seen per (UTC) day, counted by the database."""
     postgres = db.get_bind().dialect.name == "postgresql"
     day = func.date(func.timezone("UTC", moment) if postgres else moment)
-    rows = db.execute(select(day, value, func.count()).where(moment >= since).group_by(day, value))
+    rows = db.execute(select(day, value, func.count()).where(moment >= since, without_demo(db, model)).group_by(day, value))
     return [(d if isinstance(d, date) else date.fromisoformat(d), v, n) for d, v, n in rows]
 
 
@@ -50,22 +51,26 @@ def build_overview(db: Session, days: int = 30) -> dict:
     today = now.date()
     since = now - timedelta(days=days)
 
-    latest = latest_snapshots(db)
+    def real(model):
+        return without_demo(db, model)
+
+    show_demo = sees_demo(db)
+    latest = [s for s in latest_snapshots(db) if show_demo or not s.is_demo]
     in_stock_products = {s.product_id for s in latest if s.stock_status == StockStatus.in_stock}
 
     counts = {
-        "products_total": db.scalar(select(func.count(Product.id))),
-        "products_monitored": db.scalar(select(func.count(Product.id)).where(Product.is_monitored)),
-        "shops_total": db.scalar(select(func.count(Shop.id))),
-        "shops_active": db.scalar(select(func.count(Shop.id)).where(Shop.connection_status == ConnectionStatus.active)),
+        "products_total": db.scalar(select(func.count(Product.id)).where(real(Product))),
+        "products_monitored": db.scalar(select(func.count(Product.id)).where(Product.is_monitored, real(Product))),
+        "shops_total": db.scalar(select(func.count(Shop.id)).where(real(Shop))),
+        "shops_active": db.scalar(select(func.count(Shop.id)).where(Shop.connection_status == ConnectionStatus.active, real(Shop))),
         "products_in_stock": len(in_stock_products),
-        "sets_total": db.scalar(select(func.count(PokemonSet.id))),
+        "sets_total": db.scalar(select(func.count(PokemonSet.id)).where(real(PokemonSet))),
         "unread_alerts": db.scalar(select(func.count(Notification.id)).where(
             Notification.read_at.is_(None), Notification.category.in_(("new_listing", "restock", "price_drop")))),
     }
 
     upcoming = db.scalars(
-        select(PokemonSet).where(PokemonSet.release_date >= today).order_by(PokemonSet.release_date).limit(8)
+        select(PokemonSet).where(PokemonSet.release_date >= today, real(PokemonSet)).order_by(PokemonSet.release_date).limit(8)
     ).all()
 
     # Price changes: compare each retail observation with the previous one for the same product+shop.
@@ -75,7 +80,7 @@ def build_overview(db: Session, days: int = 30) -> dict:
                Product.name.label("product_name"), Shop.name.label("shop_name"))
         .join(Product, Product.id == PriceHistory.product_id)
         .outerjoin(Shop, Shop.id == PriceHistory.shop_id)
-        .where(PriceHistory.observed_at >= since)
+        .where(PriceHistory.observed_at >= since, real(PriceHistory))
         .order_by(PriceHistory.observed_at)
     ).all()
     last_price: dict[tuple, int] = {}
@@ -96,12 +101,12 @@ def build_overview(db: Session, days: int = 30) -> dict:
         select(ScannerLog, Shop.name, Product.name)
         .outerjoin(Shop, Shop.id == ScannerLog.shop_id)
         .outerjoin(Product, Product.id == ScannerLog.product_id)
-        .order_by(ScannerLog.started_at.desc()).limit(10)
+        .where(real(ScannerLog)).order_by(ScannerLog.started_at.desc()).limit(10)
     ).all()
 
     # Chart: per day, how many product+shop observations were in stock vs. checked.
     stock_by_day: dict[date, dict] = defaultdict(lambda: {"in_stock": 0, "observations": 0})
-    for d, state, n in _per_day(db, StockSnapshot.observed_at, StockSnapshot.stock_status, since):
+    for d, state, n in _per_day(db, StockSnapshot, StockSnapshot.observed_at, StockSnapshot.stock_status, since):
         stock_by_day[d]["observations"] += n
         if state == StockStatus.in_stock:
             stock_by_day[d]["in_stock"] += n
@@ -114,15 +119,15 @@ def build_overview(db: Session, days: int = 30) -> dict:
 
     # Chart: scanner results per day.
     scan_by_day: dict[date, dict] = defaultdict(lambda: {"success": 0, "error": 0})
-    for d, result, n in _per_day(db, ScannerLog.started_at, ScannerLog.result, since):
+    for d, result, n in _per_day(db, ScannerLog, ScannerLog.started_at, ScannerLog.result, since):
         if result in (ScanResult.success, ScanResult.error):
             scan_by_day[d][result.value] += n
 
-    demo_present = any(
+    demo_present = show_demo and any(
         db.scalar(select(m.id).where(m.is_demo).limit(1)) for m in
         (Shop, PokemonSet, Product, StockSnapshot, PriceHistory, ScannerLog)
     )
-    last_scan = db.scalar(select(func.max(ScannerLog.started_at)))
+    last_scan = db.scalar(select(func.max(ScannerLog.started_at)).where(real(ScannerLog)))
 
     from app.services.bootstrap import get_or_create_settings  # local import: scoring imports this module
     from app.services.scoring import evaluate_all

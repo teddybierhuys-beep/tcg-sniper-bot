@@ -6,9 +6,10 @@ import {
   Bell, Boxes, CalendarDays, CircleCheck, Package, Radar, RefreshCw, ShoppingCart, Store, TrendingUp, Wallet,
 } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
-import { Alert, Button, Card, DemoBadge, EmptyState, StatTile } from "@/components/ui";
+import { Alert, Button, Card, DemoBadge, EmptyState, LoadError, Loading, StatTile } from "@/components/ui";
 import { PriceChart, ScanChart, StockChart } from "@/components/charts";
-import { api, formatDateTime, formatMoney, timeAgo } from "@/lib/api";
+import { api, formatDate, formatDateTime, formatMoney, timeAgo } from "@/lib/api";
+import { useAutoRefresh } from "@/lib/useApi";
 
 type Overview = {
   generated_at: string;
@@ -39,7 +40,7 @@ export default function OverviewPage() {
       setData(await api<Overview>("/api/overview"));
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load the overview");
+      setError(e instanceof Error ? e.message : "Het overzicht kon niet worden geladen");
     }
   }, []);
 
@@ -47,9 +48,11 @@ export default function OverviewPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- load dashboard data on mount
     void load();
   }, [load]);
+  useAutoRefresh(load, 120_000);
+  useEffect(() => { document.title = "Overzicht · LootTracker"; }, []);
 
-  if (error) return <Alert>{error}</Alert>;
-  if (!data) return <p className="text-sm text-zinc-500">Loading overview…</p>;
+  if (error && !data) return <LoadError text={error} retry={load} />;
+  if (!data) return <Loading rows={5} />;
 
   const { counts, charts } = data;
   const isEmpty = counts.products_total === 0 && counts.shops_total === 0 && counts.sets_total === 0;
@@ -58,72 +61,72 @@ export default function OverviewPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">Overview</h1>
+          <h1 className="text-xl font-semibold">Overzicht</h1>
           <p className="text-sm text-zinc-500">
-            Updated {formatDateTime(data.generated_at)} · last scan {timeAgo(data.last_scan_at)}
+            Bijgewerkt {formatDateTime(data.generated_at)} · laatste controle {timeAgo(data.last_scan_at)}
           </p>
         </div>
         <Button variant="secondary" onClick={() => void load()} className="flex items-center gap-2">
-          <RefreshCw size={14} aria-hidden /> Refresh
+          <RefreshCw size={14} aria-hidden /> Vernieuwen
         </Button>
       </div>
 
       {data.demo_data_present && (
         <Alert kind="info">
-          <strong>Demo data is loaded.</strong> Rows marked <DemoBadge /> are fictional examples, not real prices or stock.
-          Remove them in <Link className="underline" href="/settings">Settings</Link>.
+          <strong>Er staan voorbeeldgegevens in de app.</strong> Regels met <DemoBadge /> zijn verzonnen, geen echte prijzen of voorraad.
+          Verwijder ze bij <Link className="underline" href="/settings">Instellingen</Link>.
         </Alert>
       )}
       {isEmpty && (
         <Alert kind="info">
-          Nothing is being monitored yet. Choose a product in the <Link className="underline" href="/products">Product Manager</Link> and
-          link a shop to it. {admin && <>To look around first, load demo data from <Link className="underline" href="/settings">Settings</Link>.</>}
+          Je volgt nog niets. Kies een product bij <Link className="underline" href="/products">Producten</Link> en
+          koppel er een winkel aan. {admin && <>Eerst rondkijken? Laad voorbeeldgegevens bij <Link className="underline" href="/settings">Instellingen</Link>.</>}
         </Alert>
       )}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <StatTile label="Monitored products" value={counts.products_monitored} icon={Package}
-          hint={`${counts.products_total} products in catalogue`} />
-        <StatTile label="Shops" value={counts.shops_total} icon={Store} hint={`${counts.shops_active} actively monitored`} />
-        <StatTile label="In stock now" value={counts.products_in_stock} icon={CircleCheck} hint="Products in stock at ≥1 shop (latest check)" />
-        <StatTile label="Upcoming releases" value={data.upcoming_releases.length} icon={CalendarDays} hint="Sets with a future release date" />
-        <StatTile label="New stock alerts" value={counts.unread_alerts} icon={Bell} hint="Unread restock / new listing / price drop alerts" />
-        <StatTile label="Opportunities" value={<span className="flex items-center gap-1.5">{counts.opportunities}{counts.opportunities_include_demo && <DemoBadge />}</span>} icon={Radar} hint="Rated Interesting or Excellent" />
-        <StatTile label="Potential profit" value={formatMoney(counts.potential_profit_cents)} icon={TrendingUp} hint="Theoretical: normal scenario × desired quantity" />
-        <StatTile label="Inventory value" value={counts.inventory_value_cents == null ? formatMoney(counts.inventory_cost_cents) : formatMoney(counts.inventory_value_cents)} icon={Boxes}
-          hint={counts.inventory_value_cents == null ? `${counts.units_on_hand} units on hand, at cost (no market value known)` : `${counts.units_on_hand} units on hand · cost ${formatMoney(counts.inventory_cost_cents)}`} />
-        <StatTile label="Available budget" value={counts.budget_total_cents == null ? "Not set" : formatMoney(counts.budget_remaining_cents)} icon={Wallet}
-          hint={counts.budget_total_cents == null ? "Set a total budget on the Purchases page" : `Of ${formatMoney(counts.budget_total_cents)} total, after reserved and spent`} />
-        <StatTile label="Open purchases" value={counts.purchases_active} icon={ShoppingCart} hint={`${counts.purchases_ready} ready for your review or confirmed`} />
+        <StatTile label="Gevolgde producten" value={counts.products_monitored} icon={Package} href="/products"
+          hint={`${counts.products_total} producten in je lijst`} />
+        <StatTile label="Winkels" value={counts.shops_total} icon={Store} href="/shops" hint={`${counts.shops_active} automatisch gecontroleerd`} />
+        <StatTile label="Nu op voorraad" value={counts.products_in_stock} icon={CircleCheck} href="/stock?status=in_stock" hint="Producten die bij minstens één winkel te koop zijn" />
+        <StatTile label="Komende releases" value={data.upcoming_releases.length} icon={CalendarDays} href="/releases" hint="Sets die nog uitkomen" />
+        <StatTile label="Nieuwe meldingen" value={counts.unread_alerts} icon={Bell} href="/stock#meldingen" hint="Ongelezen: weer op voorraad, nieuw of goedkoper" />
+        <StatTile label="Kansen" value={<span className="flex items-center gap-1.5">{counts.opportunities}{counts.opportunities_include_demo && <DemoBadge />}</span>} icon={Radar} href="/opportunities" hint="Beoordeeld als interessant of uitstekend" />
+        <StatTile label="Mogelijke winst" value={formatMoney(counts.potential_profit_cents)} icon={TrendingUp} href="/opportunities" hint="Schatting: normale prijs × gewenst aantal" />
+        <StatTile label="Waarde voorraad" value={counts.inventory_value_cents == null ? formatMoney(counts.inventory_cost_cents) : formatMoney(counts.inventory_value_cents)} icon={Boxes} href="/inventory"
+          hint={counts.inventory_value_cents == null ? `${counts.units_on_hand} stuks, tegen inkoopprijs (marktwaarde onbekend)` : `${counts.units_on_hand} stuks · ingekocht voor ${formatMoney(counts.inventory_cost_cents)}`} />
+        <StatTile label="Budget over" value={counts.budget_total_cents == null ? "Geen limiet" : formatMoney(counts.budget_remaining_cents)} icon={Wallet} href="/budget"
+          hint={counts.budget_total_cents == null ? "Stel een totaalbudget in bij Budget" : `Van ${formatMoney(counts.budget_total_cents)}, na gereserveerd en uitgegeven`} />
+        <StatTile label="Open aankopen" value={counts.purchases_active} icon={ShoppingCart} href="/purchases" hint={`${counts.purchases_ready} klaar om te bekijken of bevestigd`} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Stock availability" subtitle="Share of shop checks that found the product in stock, per day (last 30 days)">
-          {charts.stock_availability.length ? <StockChart data={charts.stock_availability} /> : <EmptyState>No stock checks recorded yet.</EmptyState>}
+        <Card title="Beschikbaarheid" subtitle="Hoe vaak een product op voorraad was bij een controle, per dag (30 dagen)">
+          {charts.stock_availability.length ? <StockChart data={charts.stock_availability} /> : <EmptyState>Nog geen controles gedaan.</EmptyState>}
         </Card>
-        <Card title="Average retail price" subtitle="Average shop price across all observed products, per day">
-          {charts.average_retail_price.length ? <PriceChart data={charts.average_retail_price} /> : <EmptyState>No prices recorded yet.</EmptyState>}
+        <Card title="Gemiddelde winkelprijs" subtitle="Gemiddelde over alle gevolgde producten, per dag">
+          {charts.average_retail_price.length ? <PriceChart data={charts.average_retail_price} /> : <EmptyState>Nog geen prijzen bekend.</EmptyState>}
         </Card>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Upcoming releases">
+        <Card title="Komende releases">
           {data.upcoming_releases.length ? (
             <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {data.upcoming_releases.map((r) => (
                 <li key={r.id} className="flex items-center justify-between gap-2 py-2 text-sm">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 font-medium">{r.is_demo && <DemoBadge />}<span className="truncate">{r.name}</span></div>
-                    <div className="text-xs text-zinc-500">{r.code} · {r.language} · {r.release_date}</div>
+                    <div className="text-xs text-zinc-500">{r.code} · {r.language} · {formatDate(r.release_date)}</div>
                   </div>
-                  <span className="shrink-0 text-xs text-zinc-500">in {r.days_until} d</span>
+                  <span className="shrink-0 text-xs text-zinc-500">{r.days_until === 0 ? "vandaag" : r.days_until === 1 ? "morgen" : `over ${r.days_until} dagen`}</span>
                 </li>
               ))}
             </ul>
-          ) : <EmptyState>No upcoming releases added.</EmptyState>}
+          ) : <EmptyState>Nog geen komende releases toegevoegd.</EmptyState>}
         </Card>
 
-        <Card title="Recent price changes">
+        <Card title="Laatste prijswijzigingen">
           {data.recent_price_changes.length ? (
             <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {data.recent_price_changes.map((c, i) => {
@@ -144,10 +147,10 @@ export default function OverviewPage() {
                 );
               })}
             </ul>
-          ) : <EmptyState>No price changes in the last 30 days.</EmptyState>}
+          ) : <EmptyState>Geen prijswijzigingen in de laatste 30 dagen.</EmptyState>}
         </Card>
 
-        <Card title="Recent scanner activity">
+        <Card title="Laatste controles">
           {data.recent_scans.length ? (
             <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
               {data.recent_scans.map((s) => (
@@ -159,17 +162,17 @@ export default function OverviewPage() {
                   <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${s.result === "success"
                     ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300"
                     : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300"}`}>
-                    {s.result === "success" ? "✓ OK" : "✕ Error"}
+                    {s.result === "success" ? "✓ Gelukt" : "✕ Mislukt"}
                   </span>
                 </li>
               ))}
             </ul>
-          ) : <EmptyState>No scans or manual checks yet.</EmptyState>}
+          ) : <EmptyState>Nog geen controles gedaan.</EmptyState>}
         </Card>
       </div>
 
-      <Card title="Scanner activity" subtitle="Scans per day, split by result">
-        {charts.scanner_activity.length ? <ScanChart data={charts.scanner_activity} /> : <EmptyState>No scans recorded yet.</EmptyState>}
+      <Card title="Controles per dag" subtitle="Hoeveel controles lukten en mislukten">
+        {charts.scanner_activity.length ? <ScanChart data={charts.scanner_activity} /> : <EmptyState>Nog geen controles gedaan.</EmptyState>}
       </Card>
     </div>
   );

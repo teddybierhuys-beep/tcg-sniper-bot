@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, ExternalLink, Rocket, ShoppingBag, Sparkles, Store, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { ProductFinder } from "@/components/products/ProductFinder";
 import { WhatnotCard } from "@/components/simple/WhatnotCard";
-import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, Select, Table } from "@/components/ui";
-import { api, centsToEuros, eurosToCents, formatMoney, timeAgo } from "@/lib/api";
-import { useApi } from "@/lib/useApi";
+import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, LoadError, Loading, Select, Table } from "@/components/ui";
+import { api, centsToEuros, eurosToCents, formatMoney, formatPct, parseTime, timeAgo } from "@/lib/api";
+import { useApi, useAutoRefresh } from "@/lib/useApi";
+import { toast } from "@/lib/feedback";
 
 type Fees = { commission_pct: number; processing_pct: number; processing_fixed_cents: number };
 type IntertoysState = {
@@ -114,7 +115,7 @@ function WatchLink({ onDone, initialUrl = "" }: { onDone: () => void; initialUrl
       <Input label="Link naar het product (bijv. van intertoys.nl)" placeholder="https://www.intertoys.nl/..." value={url}
         onChange={(e) => setUrl(e.target.value)} required />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input label="Max per klant (als de winkel dat zegt)" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} />
+        <Input label="Max per klant (als de winkel dat zegt)" type="number" min={1} value={max} onChange={(e) => setMax(e.target.value)} />
         <Input label="Verwachte Whatnot-prijs (€, mag leeg)" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
       </div>
       <Button disabled={busy || !url}>Volgen</Button>
@@ -130,7 +131,7 @@ function WhatnotCalculator({ fees, packaging }: { fees: Fees; packaging: number 
   const s = eurosToCents(sell);
   const r = b !== null && !Number.isNaN(b) ? whatnotCalc(b, s !== null && !Number.isNaN(s) ? s : 0, fees, packaging) : null;
   return (
-    <Card title="Whatnot-rekenaar" subtitle={`Kosten: ${fees.commission_pct}% commissie + ${fees.processing_pct}% + ${formatMoney(fees.processing_fixed_cents)} per bestelling, ${formatMoney(packaging)} verpakking.`}>
+    <Card title="Whatnot-rekenaar" subtitle={`Kosten: ${formatPct(fees.commission_pct)} commissie + ${formatPct(fees.processing_pct)} + ${formatMoney(fees.processing_fixed_cents)} per bestelling, ${formatMoney(packaging)} verpakking.`}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label="Inkoopprijs per stuk (€)" inputMode="decimal" value={buy} onChange={(e) => setBuy(e.target.value)} placeholder="45,00" />
         <Input label="Verkoopprijs op Whatnot (€)" inputMode="decimal" value={sell} onChange={(e) => setSell(e.target.value)} placeholder="65,00" />
@@ -143,7 +144,7 @@ function WhatnotCalculator({ fees, packaging }: { fees: Fees; packaging: number 
             <dt className="text-zinc-500">Whatnot-kosten</dt><dd>{formatMoney(r.feeCents)}</dd>
             <dt className="text-zinc-500">Je krijgt uitbetaald</dt><dd>{formatMoney(r.payout)}</dd>
             <dt className="text-zinc-500">Winst per stuk</dt>
-            <dd className={`text-lg font-semibold ${r.profit >= 0 ? "text-green-600" : "text-red-600"}`}>{formatMoney(r.profit)}</dd>
+            <dd className={`text-lg font-semibold ${r.profit >= 0 ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>{formatMoney(r.profit)}</dd>
           </>}
         </dl>
       )}
@@ -184,7 +185,7 @@ function PurchaseForm({ products, onDone }: { products: Home["products"]; onDone
         </Select>
         {!f.product && <Input label="Naam van het product" value={f.name} onChange={set("name")} placeholder="Bijv. Prismatic Evolutions ETB" required />}
         <div className="grid gap-3 sm:grid-cols-3">
-          <Input label="Aantal" inputMode="numeric" value={f.qty} onChange={set("qty")} required />
+          <Input label="Aantal" type="number" min={1} value={f.qty} onChange={set("qty")} required />
           <Input label="Prijs per stuk (€)" inputMode="decimal" value={f.price} onChange={set("price")} required />
           <Input label="Verzendkosten totaal (€)" inputMode="decimal" value={f.ship} onChange={set("ship")} />
         </div>
@@ -227,11 +228,13 @@ function SoldRow({ item, onDone }: { item: StockItem; onDone: () => void }) {
                 });
                 setOpen(false);
                 onDone();
-                return `Verkoop opgeslagen. Whatnot-kosten ${formatMoney(r.fees_cents)}, winst ${formatMoney(r.profit_cents)}.`;
+                const done = `Verkoop opgeslagen. Whatnot-kosten ${formatMoney(r.fees_cents)}, winst ${formatMoney(r.profit_cents)}.`;
+                toast(done);   // the form closes, so say it at the bottom of the screen
+                return done;
               });
             }}>
-              <div className="w-20"><Input label="Aantal" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} /></div>
-              <div className="w-32"><Input label="Prijs per stuk €" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
+              <div className="w-20"><Input label="Aantal" type="number" min={1} max={item.remaining} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} /></div>
+              <div className="w-32"><Input label="Prijs per stuk €" inputMode="decimal" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
               <div className="w-44"><Input label="Show (mag leeg)" value={f.show} onChange={(e) => setF({ ...f, show: e.target.value })} /></div>
               <Button disabled={busy}>Opslaan</Button>
             </form>
@@ -244,19 +247,20 @@ function SoldRow({ item, onDone }: { item: StockItem; onDone: () => void }) {
 }
 
 function FeesEditor({ fees, onDone }: { fees: Fees; onDone: () => void }) {
-  const [f, setF] = useState({ c: String(fees.commission_pct), p: String(fees.processing_pct), x: centsToEuros(fees.processing_fixed_cents) });
+  const [f, setF] = useState({ c: String(fees.commission_pct).replace(".", ","), p: String(fees.processing_pct).replace(".", ","), x: centsToEuros(fees.processing_fixed_cents) });
   const { msg, busy, run } = useAction();
   return (
     <details className="rounded-xl border border-zinc-200 bg-white p-4 text-sm dark:border-zinc-800 dark:bg-zinc-900">
       <summary className="cursor-pointer font-medium">Whatnot-kosten aanpassen</summary>
       <p className="mt-2 text-xs text-zinc-500">Standaard: 8% commissie, 2,9% + €0,30 betaalkosten (whatnot.com, december 2026). Kijk op je eigen uitbetaling of dit klopt.</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <Input label="Commissie %" value={f.c} onChange={(e) => setF({ ...f, c: e.target.value })} />
-        <Input label="Betaalkosten %" value={f.p} onChange={(e) => setF({ ...f, p: e.target.value })} />
-        <Input label="Vast per bestelling €" value={f.x} onChange={(e) => setF({ ...f, x: e.target.value })} />
+        <Input label="Commissie %" inputMode="decimal" value={f.c} onChange={(e) => setF({ ...f, c: e.target.value })} />
+        <Input label="Betaalkosten %" inputMode="decimal" value={f.p} onChange={(e) => setF({ ...f, p: e.target.value })} />
+        <Input label="Vast per bestelling €" inputMode="decimal" value={f.x} onChange={(e) => setF({ ...f, x: e.target.value })} />
       </div>
       <Button className="mt-3" disabled={busy} onClick={() => void run(async () => {
-        const fixed = eurosToCents(f.x);
+        const fixed = eurosToCents(f.x), pcts = [f.c, f.p].map((v) => Number(v.replace(",", ".")));
+        if (Number.isNaN(fixed) || pcts.some((v) => Number.isNaN(v) || v < 0 || v > 100)) throw new Error("Vul percentages in zoals 8 of 2,9 en een bedrag zoals 0,30");
         await api("/api/settings", { method: "PUT", body: JSON.stringify({
           whatnot_commission_pct: Number(f.c.replace(",", ".")), whatnot_processing_pct: Number(f.p.replace(",", ".")),
           whatnot_processing_fixed_cents: fixed ?? 0,
@@ -273,18 +277,20 @@ export default function SimplePage() {
   const { status } = useAuth();
   const { data, error, reload } = useApi<Home>("/api/simple/home");
   const release = useAction();
+  useAutoRefresh(reload);
+  useEffect(() => { document.title = "Start · LootTracker"; }, []);
   const it = data?.intertoys;
-  const releaseUntil = it?.release_mode_until ? new Date(it.release_mode_until) : null;
+  const releaseUntil = it?.release_mode_until ? parseTime(it.release_mode_until) : null;
   const releaseOn = releaseUntil !== null;  // the server only returns it while release mode is on
 
-  if (error) return <Alert>{error}</Alert>;
-  if (!data) return <p className="text-sm text-zinc-500">Laden…</p>;
+  if (error && !data) return <LoadError text={error} retry={reload} />;
+  if (!data) return <Loading />;
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold">Hoi {status?.username}</h1>
+          <h1 className="text-2xl font-semibold">{status?.username?.includes("@") ? status.workspace_name ?? "Welkom" : `Hoi ${status?.username}`}</h1>
           <p className="text-sm text-zinc-500">Voorraad bij winkels, je eigen voorraad en Whatnot-winst op één plek.</p>
         </div>
         <Button variant={releaseOn ? "danger" : "primary"} disabled={release.busy} className="flex items-center gap-2"
@@ -297,7 +303,7 @@ export default function SimplePage() {
         </Button>
       </div>
       {release.msg && <Alert kind={release.msg.kind}>{release.msg.text}</Alert>}
-      {releaseOn && <Alert kind="info">Release-modus staat aan tot {releaseUntil?.toLocaleString("nl-NL")}. Gevolgde producten worden extra vaak gecheckt.</Alert>}
+      {releaseOn && <Alert kind="info">Release-modus staat aan tot {releaseUntil?.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}. Gevolgde producten worden extra vaak gecheckt.</Alert>}
 
       {!data.telegram.my_chat_id && (
         <Alert kind="info">
@@ -323,7 +329,7 @@ export default function SimplePage() {
                   <div className="text-sm text-zinc-600 dark:text-zinc-400">
                     {x.status === "preorder" ? "Pre-order open" : "Op voorraad"} bij {x.shop}
                     {x.price_cents !== null && ` · ${formatMoney(x.price_cents)}`}
-                    {x.max_per_order && ` · max ${x.max_per_order} per klant`} · {timeAgo(x.seen_at)}
+                    {x.max_per_order && ` · max ${x.max_per_order} per klant`} · gezien {timeAgo(x.seen_at)}
                   </div>
                 </div>
                 {x.url && <BigLink href={x.url}>Open bij {x.shop}</BigLink>}
@@ -338,7 +344,7 @@ export default function SimplePage() {
       <Card title="Product volgen" subtitle="Plak de link van een productpagina. Je krijgt een melding zodra het op voorraad komt."
         action={<Bell size={18} className="text-zinc-400" aria-hidden />}>
         <WatchLink onDone={() => void reload()} />
-        {it?.ready && <p className="mt-3 text-xs text-zinc-500">Intertoys: {it.watched} product(en) gevolgd.{it.last_error && ` Laatste probleem: ${it.last_error}`}</p>}
+        {it?.ready && <p className="mt-3 text-xs text-zinc-500">Intertoys: {it.watched} {it.watched === 1 ? "product" : "producten"} gevolgd.{it.last_error && ` Laatste probleem: ${it.last_error}`}</p>}
       </Card>
 
       {data.new_pages.length > 0 && (

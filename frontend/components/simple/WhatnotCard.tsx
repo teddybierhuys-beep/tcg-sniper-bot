@@ -5,6 +5,7 @@ import { ExternalLink, Link2, RefreshCw } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Input, Select, Table } from "@/components/ui";
 import { api, formatMoney, timeAgo } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { confirmAction } from "@/lib/feedback";
 
 type Item = {
   id: number; title: string; quantity: number; unit_price_cents: number; currency: string; fees_cents: number;
@@ -159,7 +160,8 @@ export function WhatnotCard({ onSynced }: { onSynced: () => void }) {
     setAction(null);
     api("/api/whatnot/sync", { method: "POST" }).then(() => reload()).catch((e) => setAction(e instanceof Error ? e.message : "Lukte niet"));
   };
-  const disconnect = () => {
+  const disconnect = async () => {
+    if (!(await confirmAction("Whatnot loskoppelen? Nieuwe verkopen komen dan niet meer vanzelf binnen. Wat al verwerkt is, blijft staan.", { yes: "Loskoppelen" }))) return;
     api("/api/whatnot/connect", { method: "DELETE" }).then(() => reload()).catch((e) => setAction(e instanceof Error ? e.message : "Lukte niet"));
   };
 
@@ -235,7 +237,7 @@ export function WhatnotCard({ onSynced }: { onSynced: () => void }) {
         </details>
 
         <div className="text-right">
-          <button type="button" className="text-xs text-zinc-500 underline" onClick={disconnect}>Whatnot ontkoppelen</button>
+          <button type="button" className="text-xs text-zinc-500 underline" onClick={() => void disconnect()}>Whatnot ontkoppelen</button>
         </div>
       </div>
     </Card>

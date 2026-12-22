@@ -125,7 +125,7 @@ def test_redirect_to_another_website_is_not_followed():
             return httpx.Response(404)
         return httpx.Response(302, headers={"Location": "http://10.0.0.1/geheim"})
     c = PoliteClient(transport=httpx.MockTransport(handler), sleep=lambda s: None)
-    with pytest.raises(AdapterError, match="another website"):
+    with pytest.raises(AdapterError, match="andere website"):
         c.get("https://fake.example/p")
     assert not any("10.0.0.1" in u for u in seen)
     c.close()

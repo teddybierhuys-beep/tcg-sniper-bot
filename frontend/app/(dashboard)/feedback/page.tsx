@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Alert, Badge, Button, Card, PageHeader, Select, Textarea } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, parseTime } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
 type Item = { id: number; kind: string; message: string; status: string; reply: string | null; created_at: string };
@@ -57,7 +57,7 @@ export default function FeedbackPage() {
                 <div className="mb-1 flex flex-wrap items-center gap-2">
                   <Badge>{KINDS[f.kind] ?? f.kind}</Badge>
                   <Badge tone={STATUS[f.status]?.tone ?? "gray"}>{STATUS[f.status]?.label ?? f.status}</Badge>
-                  <span className="text-xs text-zinc-500">{new Intl.DateTimeFormat("nl-NL", { dateStyle: "medium" }).format(new Date(f.created_at))}</span>
+                  <span className="text-xs text-zinc-500">{new Intl.DateTimeFormat("nl-NL", { dateStyle: "medium" }).format(parseTime(f.created_at))}</span>
                 </div>
                 <p className="whitespace-pre-wrap">{f.message}</p>
                 {f.reply && <p className="mt-2 whitespace-pre-wrap rounded-md bg-blue-50 p-2 dark:bg-blue-950/40"><b>Antwoord:</b> {f.reply}</p>}

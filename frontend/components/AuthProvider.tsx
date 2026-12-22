@@ -16,6 +16,9 @@ type AuthContextValue = {
   logout: () => Promise<void>;
 };
 
+/** Set when the login ended by itself, so the login page can say why you are there. */
+export const EXPIRED_KEY = "lt-session-ended";
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -27,7 +30,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setStatus(await api<AuthStatus>("/api/auth/status"));
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Cannot reach the backend");
+      setError(e instanceof Error ? e.message : "Geen verbinding met de server");
     }
   }, []);
 
@@ -39,7 +42,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial auth check on mount
     void refresh();
-    const onLoggedOut = () => void refresh();
+    const onLoggedOut = () => {
+      try { sessionStorage.setItem(EXPIRED_KEY, "1"); } catch { /* private mode */ }
+      void refresh();
+    };
     window.addEventListener(LOGGED_OUT, onLoggedOut);
     return () => window.removeEventListener(LOGGED_OUT, onLoggedOut);
   }, [refresh]);

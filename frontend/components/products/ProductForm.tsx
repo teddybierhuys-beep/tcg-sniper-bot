@@ -52,7 +52,7 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
     setError(null);
     const money = { target: eurosToCents(f.target), max: eurosToCents(f.max), resale: eurosToCents(f.resale) };
     if (Object.values(money).some((v) => Number.isNaN(v))) {
-      setError("Prices must be numbers like 54,99");
+      setError("Vul prijzen in zoals 54,99");
       return;
     }
     setBusy(true);
@@ -70,7 +70,7 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
       });
       onSaved(saved);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save");
+      setError(err instanceof Error ? err.message : "Opslaan is niet gelukt");
     } finally {
       setBusy(false);
     }
@@ -81,50 +81,50 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      {fixed && <Alert kind="info">This product is shared by all businesses, so its name, set and EAN are fixed. Your target prices, quantities and notes below are only visible to you.</Alert>}
+      {fixed && <Alert kind="info">Dit product is van alle bedrijven samen, dus naam, set en EAN staan vast. Je doelprijzen, aantallen en notities hieronder ziet alleen jij.</Alert>}
       <fieldset disabled={fixed} className="space-y-3 disabled:opacity-60">
         <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Product</legend>
-        <Input label="Product name" value={f.name} onChange={set("name")} required placeholder="e.g. Prismatic Evolutions Elite Trainer Box" />
+        <Input label="Productnaam" value={f.name} onChange={set("name")} required placeholder="Bijv. Prismatic Evolutions Elite Trainer Box" />
         <div className="grid gap-3 sm:grid-cols-3">
           <Select label="Set" value={f.set_id} onChange={set("set_id")}>
-            <option value="">— No set —</option>
+            <option value="">Geen set</option>
             {sets.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.code} · {s.language})</option>)}
           </Select>
-          <Select label="Product type" value={f.category_id} onChange={set("category_id")}>
-            <option value="">— Choose —</option>
+          <Select label="Producttype" value={f.category_id} onChange={set("category_id")}>
+            <option value="">Kies…</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </Select>
-          <Select label="Language" value={f.language} onChange={set("language")}>
+          <Select label="Taal" value={f.language} onChange={set("language")}>
             {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
           </Select>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Input label="Variant (optional)" value={f.variant} onChange={set("variant")} placeholder="e.g. Pokémon Center exclusive" />
-          <Input label="Release date" type="date" value={f.release_date} onChange={set("release_date")} />
-          <Input label="Image URL (optional)" type="url" value={f.image_url} onChange={set("image_url")} />
+          <Input label="Variant (mag leeg)" value={f.variant} onChange={set("variant")} placeholder="Bijv. Pokémon Center exclusive" />
+          <Input label="Releasedatum" type="date" value={f.release_date} onChange={set("release_date")} />
+          <Input label="Link naar foto (mag leeg)" type="url" value={f.image_url} onChange={set("image_url")} />
         </div>
       </fieldset>
 
       <fieldset disabled={fixed} className="space-y-3 disabled:opacity-60">
-        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Identification</legend>
+        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Herkenning</legend>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Input label="EAN / GTIN" value={f.ean} onChange={set("ean")} inputMode="numeric" placeholder="13-digit barcode" />
-          <Input label="Official product code" value={f.product_code} onChange={set("product_code")} />
+          <Input label="EAN / GTIN" value={f.ean} onChange={set("ean")} inputMode="numeric" placeholder="Barcode van 13 cijfers" />
+          <Input label="Officiële productcode" value={f.product_code} onChange={set("product_code")} />
         </div>
         <div className="flex items-center gap-3">
           <Button type="button" variant="secondary" onClick={() => void checkDuplicates()} className="flex items-center gap-1.5">
-            <Search size={14} /> Check for duplicates
+            <Search size={14} /> Bestaat het al?
           </Button>
-          <span className="text-xs text-zinc-500">Matches on EAN first, then product code, then set + exact name.</span>
+          <span className="text-xs text-zinc-500">Zoekt eerst op EAN, dan op productcode en dan op set en naam.</span>
         </div>
         {matches && (matches.length === 0 ? (
-          <Alert kind="success">No existing product matches. Safe to add.</Alert>
+          <Alert kind="success">Dit product staat er nog niet in. Je kunt het toevoegen.</Alert>
         ) : (
           <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
-            <div className="font-medium">Possible existing products:</div>
+            <div className="font-medium">Dit lijkt op:</div>
             {matches.map((m) => (
               <div key={m.product_id} className="flex flex-wrap items-center gap-2">
-                <Badge tone={m.confidence === "suggestion" ? "amber" : "red"}>{m.confidence}</Badge>
+                <Badge tone={m.confidence === "suggestion" ? "amber" : "red"}>{m.confidence === "suggestion" ? "lijkt erop" : "zelfde"}</Badge>
                 <span>{m.product_name}</span>
                 <span className="text-xs text-zinc-500">{m.reason}</span>
               </div>
@@ -134,36 +134,36 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
       </fieldset>
 
       <fieldset className="space-y-3">
-        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Buying targets</legend>
+        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Jouw doelen</legend>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Input label="Target price (€)" value={f.target} onChange={set("target")} inputMode="decimal" placeholder="49,99" />
-          <Input label="Maximum price (€)" value={f.max} onChange={set("max")} inputMode="decimal" />
-          <Input label="Expected resale (€)" value={f.resale} onChange={set("resale")} inputMode="decimal" />
+          <Input label="Doelprijs (€)" value={f.target} onChange={set("target")} inputMode="decimal" placeholder="49,99" />
+          <Input label="Maximumprijs (€)" value={f.max} onChange={set("max")} inputMode="decimal" />
+          <Input label="Verwachte verkoopprijs (€)" value={f.resale} onChange={set("resale")} inputMode="decimal" />
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <Input label="Desired quantity" type="number" min={0} value={f.desired_quantity} onChange={set("desired_quantity")} />
-          <Input label="Maximum quantity" type="number" min={0} value={f.max_quantity} onChange={set("max_quantity")} />
-          <Select label="Priority" disabled={fixed} value={f.priority} onChange={set("priority")}>
-            <option value="1">1 · Highest</option><option value="2">2 · High</option><option value="3">3 · Normal</option>
-            <option value="4">4 · Low</option><option value="5">5 · Lowest</option>
+          <Input label="Gewenst aantal" type="number" min={0} value={f.desired_quantity} onChange={set("desired_quantity")} />
+          <Input label="Maximum aantal" type="number" min={0} value={f.max_quantity} onChange={set("max_quantity")} />
+          <Select label="Prioriteit" disabled={fixed} value={f.priority} onChange={set("priority")}>
+            <option value="1">1 · Hoogste</option><option value="2">2 · Hoog</option><option value="3">3 · Normaal</option>
+            <option value="4">4 · Laag</option><option value="5">5 · Laagste</option>
           </Select>
         </div>
-        <p className="text-xs text-zinc-500">Expected resale is your own estimate. Prices from real sales are on the Market Intelligence page.</p>
+        <p className="text-xs text-zinc-500">De verwachte verkoopprijs is je eigen schatting. Echte verkoopprijzen staan bij Marktprijzen.</p>
       </fieldset>
 
       {!fixed && <fieldset className="space-y-2">
-        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Monitoring</legend>
-        <Checkbox label="Monitor this product now" checked={f.is_monitored} onChange={(e) => setF({ ...f, is_monitored: e.target.checked })} />
-        <Checkbox label="Start monitoring automatically at the set's release schedule"
-          hint="Used by the Release Planner: switched on one day before release (or at the start time you set)."
+        <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Volgen</legend>
+        <Checkbox label="Dit product nu volgen" checked={f.is_monitored} onChange={(e) => setF({ ...f, is_monitored: e.target.checked })} />
+        <Checkbox label="Automatisch gaan volgen rond de release van de set"
+          hint="Gaat aan op de dag voor de release, of op het moment dat je in de Releaseplanner kiest."
           checked={f.monitor_on_release} onChange={(e) => setF({ ...f, monitor_on_release: e.target.checked })} />
       </fieldset>}
 
-      <Textarea label="Notes" value={f.notes} onChange={set("notes")} />
+      <Textarea label="Notities" value={f.notes} onChange={set("notes")} />
       {error && <Alert>{error}</Alert>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
-        <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save product"}</Button>
+        <Button type="button" variant="secondary" onClick={onCancel}>Annuleren</Button>
+        <Button type="submit" disabled={busy}>{busy ? "Opslaan…" : "Product opslaan"}</Button>
       </div>
     </form>
   );

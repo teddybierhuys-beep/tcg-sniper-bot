@@ -11,7 +11,7 @@ from app.api.deps import get_current_user, require_platform_admin
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.database.session import get_db
-from app.database.tenancy import scoped
+from app.database.tenancy import scoped, without_demo
 from app.models import (
     ConnectionStatus, MonitoringMethod, Notification, Product, ProductWatchlist, ScannerLog, Shop, StockSnapshot,
 )
@@ -49,7 +49,7 @@ def _shop_status(db: Session, s: Shop) -> dict:
 
 @router.get("/scanner/status")
 def scanner_status(db: Session = Depends(get_db)) -> dict:
-    shops = db.scalars(select(Shop).order_by(Shop.name)).all()
+    shops = db.scalars(select(Shop).where(without_demo(db, Shop)).order_by(Shop.name)).all()
     return {
         "scheduler_running": scheduler.running,
         "min_interval_minutes": get_settings().scanner_min_interval_minutes,
@@ -60,19 +60,19 @@ def scanner_status(db: Session = Depends(get_db)) -> dict:
 
 @router.put("/scanner/shops/{shop_id}", dependencies=[Depends(require_platform_admin)])
 def update_scanner_settings(shop_id: int, body: ScannerSettingsIn, db: Session = Depends(get_db)) -> dict:
-    s = get_or_404(db, Shop, shop_id, "Shop")
+    s = get_or_404(db, Shop, shop_id, "Winkel")
     cfg = get_settings()
     if body.adapter_key and body.adapter_key not in ADAPTERS:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown adapter")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Onbekende leesmethode.")
     if body.scan_interval_minutes < cfg.scanner_min_interval_minutes:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            f"Scan interval must be at least {cfg.scanner_min_interval_minutes} minutes")
+                            f"Kies minstens {cfg.scanner_min_interval_minutes} minuten tussen twee controles.")
     if body.automation_permitted and not s.terms_checked_at:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            "Record when you checked the shop's terms (Shop Manager → edit) before allowing automation")
+                            "Vul eerst bij Winkels in wanneer je de voorwaarden hebt nagekeken.")
     if body.automation_permitted and s.connection_status == ConnectionStatus.unsupported:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            "This shop is marked as not allowing automation. Change that first if its terms have changed.")
+                            "Bij deze winkel staat dat automatisch controleren niet mag. Pas dat eerst aan als de voorwaarden zijn veranderd.")
     s.adapter_key = body.adapter_key
     s.automation_permitted = body.automation_permitted
     s.scan_interval_minutes = body.scan_interval_minutes
@@ -84,9 +84,9 @@ def update_scanner_settings(shop_id: int, body: ScannerSettingsIn, db: Session =
 
 @router.post("/scanner/shops/{shop_id}/pause", dependencies=[Depends(require_platform_admin)])
 def pause_shop(shop_id: int, db: Session = Depends(get_db)) -> dict:
-    s = get_or_404(db, Shop, shop_id, "Shop")
+    s = get_or_404(db, Shop, shop_id, "Winkel")
     if s.connection_status == ConnectionStatus.unsupported:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Shop is not scanned automatically")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Deze winkel wordt niet automatisch gecontroleerd.")
     s.connection_status = ConnectionStatus.paused
     db.commit()
     return _shop_status(db, s)
@@ -95,9 +95,9 @@ def pause_shop(shop_id: int, db: Session = Depends(get_db)) -> dict:
 @router.post("/scanner/shops/{shop_id}/resume", dependencies=[Depends(require_platform_admin)])
 def resume_shop(shop_id: int, db: Session = Depends(get_db)) -> dict:
     """Resume after a pause or error. Starts a fresh failure count; scans at the next tick."""
-    s = get_or_404(db, Shop, shop_id, "Shop")
+    s = get_or_404(db, Shop, shop_id, "Winkel")
     if s.connection_status not in (ConnectionStatus.paused, ConnectionStatus.error):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Shop is not paused or in error")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Deze winkel is niet gepauzeerd.")
     s.connection_status = ConnectionStatus.active if s.last_successful_scan_at else ConnectionStatus.unverified
     s.consecutive_failures = 0
     s.next_scan_at = None
@@ -108,12 +108,12 @@ def resume_shop(shop_id: int, db: Session = Depends(get_db)) -> dict:
 @router.post("/scanner/shops/{shop_id}/scan")
 @limiter.limit("6/minute")
 def scan_now(request: Request, shop_id: int, db: Session = Depends(get_db)) -> dict:
-    s = get_or_404(db, Shop, shop_id, "Shop")
+    s = get_or_404(db, Shop, shop_id, "Winkel")
     state, why = scanner_state(s)
     if state in ("unsupported", "paused"):
-        raise HTTPException(status.HTTP_409_CONFLICT, f"Cannot scan: {why}")
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Controleren kan nu niet. {why}")
     if not scan_lock.acquire(timeout=1):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Another scan is running. Try again in a minute.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Er loopt al een controle. Probeer het over een minuut opnieuw.")
     client = PoliteClient()
     try:
         if s.connection_status == ConnectionStatus.error:
@@ -130,7 +130,8 @@ def scan_now(request: Request, shop_id: int, db: Session = Depends(get_db)) -> d
 def scanner_logs(db: Session = Depends(get_db), shop_id: int | None = None,
                  limit: int = Query(default=50, ge=1, le=500)) -> list[dict]:
     stmt = (select(ScannerLog, Shop.name, Product.name).outerjoin(Shop, Shop.id == ScannerLog.shop_id)
-            .outerjoin(Product, Product.id == ScannerLog.product_id).order_by(ScannerLog.started_at.desc()).limit(limit))
+            .outerjoin(Product, Product.id == ScannerLog.product_id)
+            .where(without_demo(db, ScannerLog)).order_by(ScannerLog.started_at.desc()).limit(limit))
     if shop_id is not None:
         stmt = stmt.where(ScannerLog.shop_id == shop_id)
     return [{"id": l.id, "shop": sn, "product": pn, "result": l.result.value, "message": l.message,

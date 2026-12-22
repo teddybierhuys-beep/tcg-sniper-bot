@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Alert, Badge, Button, Card, Input, PageHeader, Table } from "@/components/ui";
+import { Alert, Badge, Button, Card, Input, LoadError, Loading, PageHeader, Table } from "@/components/ui";
 import { api, centsToEuros, eurosToCents, formatMoney } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
@@ -77,8 +77,8 @@ export default function PlatformsPage() {
       </Card>
 
       <Card title="Kosten per platform" subtitle="Commissie gaat over de prijs van het product; betaalkosten over wat de koper betaalt (product + verzending), plus een vast bedrag per bestelling.">
-        {error && <Alert>{error}</Alert>}
-        {!data && !error && <p className="text-sm text-zinc-500">Laden…</p>}
+        {error && <LoadError text={error} retry={reload} />}
+        {!data && !error && <Loading />}
         <div className="space-y-3">
           {data?.map((p) => <PlatformRow key={p.id} p={p} onSaved={async (text) => { await reload(); setMsg({ kind: "success", text }); }}
             onError={(text) => setMsg({ kind: "error", text })} />)}

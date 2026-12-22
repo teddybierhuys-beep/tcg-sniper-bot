@@ -4,8 +4,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Compass, Crosshair, HelpCircle, LogOut, Menu, X } from "lucide-react";
-import { ActionErrors } from "@/components/ActionErrors";
+import { Feedback } from "@/components/Feedback";
 import { useAuth } from "@/components/AuthProvider";
+import { Button } from "@/components/ui";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NAV_ITEMS, SIMPLE_NAV } from "@/lib/navigation";
 import { LegalLinks, TermsGate } from "@/components/TermsGate";
@@ -19,7 +20,7 @@ function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simpl
   const built = items.filter((i) => i.built);
   const coming = items.filter((i) => !i.built);
   return (
-    <nav className="flex h-full flex-col gap-6 overflow-y-auto p-4" aria-label="Main">
+    <nav className="flex h-full flex-col gap-6 overflow-y-auto p-4" aria-label="Hoofdmenu">
       <div className="flex items-center gap-2 px-2">
         <Crosshair className="text-blue-600 dark:text-blue-400" size={22} aria-hidden />
         <div>
@@ -66,7 +67,7 @@ function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simpl
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { status, error, logout } = useAuth();
+  const { status, error, refresh, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -76,7 +77,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const admin = Boolean(status?.is_platform_admin);
 
   useEffect(() => {
-    if (status && !status.authenticated) router.replace("/login");
+    // Remember the page, so you come back to it after logging in.
+    if (status && !status.authenticated) router.replace(pathname === "/" ? "/login" : `/login?next=${encodeURIComponent(pathname)}`);
     // Trial or subscription ended: only the subscription page works until they choose a plan.
     else if (status?.has_access === false && pathname !== "/abonnement" && pathname !== "/feedback") router.replace("/abonnement");
     else if (status?.simple_mode && pathname === "/") router.replace("/simple");
@@ -94,24 +96,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     /* eslint-enable react-hooks/set-state-in-effect */
   }, [canTour, user]);
 
-  if (error) {
+  // The server can take a minute to wake up: keep trying, so nobody has to refresh by hand.
+  useEffect(() => {
+    if (!error) return;
+    const t = setInterval(() => void refresh(), 8000);
+    return () => clearInterval(t);
+  }, [error, refresh]);
+
+  // The phone menu: no scrolling behind it, and Escape closes it.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMobileOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => { document.body.style.overflow = before; window.removeEventListener("keydown", onKey); };
+  }, [mobileOpen]);
+
+  if (error && !status) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6 text-center">
         <div>
           <p className="font-semibold">LootTracker is even niet bereikbaar.</p>
-          <p className="mt-1 text-sm text-zinc-500">Het opstarten kan een minuutje duren. Vernieuw de pagina zo nog eens. ({error})</p>
+          <p className="mt-1 text-sm text-zinc-500">Het opstarten kan een minuutje duren. We proberen het vanzelf opnieuw.</p>
+          <p className="mt-1 text-xs text-zinc-500">{error}</p>
+          <Button variant="secondary" className="mt-4" onClick={() => void refresh()}>Nu opnieuw proberen</Button>
         </div>
       </div>
     );
   }
   if (!status?.authenticated) {
-    return <div className="flex min-h-screen items-center justify-center text-sm text-zinc-500">Loading…</div>;
+    return <div className="flex min-h-screen items-center justify-center text-sm text-zinc-500">Laden…</div>;
   }
 
   if (gated) return <TermsGate />;
 
   return (
     <div className="flex min-h-screen">
+      <a href="#inhoud" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-blue-600 focus:px-3 focus:py-2 focus:text-sm focus:text-white">Direct naar de inhoud</a>
       <aside className="hidden w-64 shrink-0 border-r border-zinc-200 bg-white lg:block dark:border-zinc-800 dark:bg-zinc-900">
         <div className="sticky top-0 h-screen"><Sidebar simple={simple} admin={admin} /></div>
       </aside>
@@ -119,7 +141,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/40" onClick={() => setMobileOpen(false)} />
           <aside className="absolute inset-y-0 left-0 w-72 bg-white dark:bg-zinc-900">
-            <button className="absolute right-3 top-3 p-1" onClick={() => setMobileOpen(false)} aria-label="Close menu">
+            <button className="absolute right-2 top-2 p-2.5" onClick={() => setMobileOpen(false)} aria-label="Menu sluiten">
               <X size={18} />
             </button>
             <Sidebar simple={simple} admin={admin} onNavigate={() => setMobileOpen(false)} />
@@ -128,13 +150,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
-          <button className="p-1 lg:hidden" data-tour="menu-button" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+          <button className="-ml-2 p-2.5 lg:hidden" data-tour="menu-button" onClick={() => setMobileOpen(true)} aria-label="Menu openen">
             <Menu size={20} />
           </button>
           <div className="flex-1" />
           <span className="min-w-0 truncate text-sm text-zinc-500">
             {status.workspace_name && <span className="hidden font-medium text-zinc-700 sm:inline dark:text-zinc-300">{status.workspace_name} · </span>}
-            {status.username}
+            {/* On a phone there is only room for one name: the business says more than an e-mail address. */}
+            <span className={status.workspace_name ? "hidden sm:inline" : ""}>{status.username}</span>
+            {status.workspace_name && <span className="sm:hidden">{status.workspace_name}</span>}
           </span>
           <div data-tour="help" className="flex shrink-0 items-center">
             {canTour && (
@@ -150,20 +174,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <ThemeToggle />
           <button
-            onClick={() => void logout()} title="Log out"
+            onClick={() => void logout()} title="Uitloggen"
             className="flex shrink-0 items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
-            <LogOut size={16} aria-hidden /> <span className="sr-only sm:not-sr-only">Log out</span>
+            <LogOut size={16} aria-hidden /> <span className="sr-only sm:not-sr-only">Uitloggen</span>
           </button>
         </header>
         <SecurityNotice />
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
+        <main id="inhoud" tabIndex={-1} className="mx-auto outline-none w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
         <footer className="mx-auto w-full max-w-7xl space-y-1 px-4 pb-6 text-xs text-zinc-500 sm:px-6">
           <p>LootTracker geeft informatie, geen advies. Gebruik is op eigen verantwoordelijkheid. Prijzen, voorraad en winst kunnen afwijken: controleer ze zelf voordat je koopt.</p>
           <p><LegalLinks /></p>
         </footer>
       </div>
-      <ActionErrors />
+      <Feedback />
       {tourOpen && user && <OnboardingTour user={user} simple={simple} onClose={() => setTourOpen(false)} />}
     </div>
   );

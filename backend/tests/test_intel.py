@@ -63,7 +63,7 @@ def test_telegram_stops_on_rate_limit(db, bot):
     _note(db, "x"); _note(db, "y")
     bot.state["status"] = 429
     assert telegram.deliver_pending(db, s, bot.client) == 0
-    assert "rate limit" in s.telegram_last_error and "SECRET" not in s.telegram_last_error
+    assert "Telegram vraagt om 30 seconden te wachten" in s.telegram_last_error and "SECRET" not in s.telegram_last_error
 
 
 def test_telegram_disabled_without_token(db, monkeypatch):
@@ -118,7 +118,7 @@ def test_restock_pattern(db):
     db.commit()
     r = restock_overview(db)[0]
     assert r["restock_count"] == 4 and r["avg_days_between_restocks"] == 7.0
-    assert r["typical_weekday"]["day"] == "Monday" and r["typical_hour"]["hour"] == 10
+    assert r["typical_weekday"]["day"] == "maandag" and r["typical_hour"]["hour"] == 10
     assert r["avg_in_stock_minutes"] == 30 and r["confidence"] == "low" and r["next_restock_estimate"]
 
 

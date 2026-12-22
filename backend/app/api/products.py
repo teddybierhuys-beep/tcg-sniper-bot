@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.common import check_shop_url, conflict, get_or_404, may_edit, require_edit
 from app.api.deps import get_current_user, require_platform_admin
+from app.database.tenancy import without_demo
 from app.database.session import get_db
 from app.database.tenancy import scoped
 from app.models import (
@@ -65,7 +66,7 @@ def _clean_identifier(kind: str, value: str) -> str:
         norm = normalize_gtin(value)
         if norm is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                                f"'{value}' is not a valid EAN/GTIN (wrong length or check digit)")
+                                f"{value} is geen geldige EAN. Kijk of alle cijfers kloppen.")
         return norm
     if kind == "product_code":
         return normalize_code(value)
@@ -77,7 +78,7 @@ def _ensure_identifier_free(db: Session, kind: str, value: str, shop_id: int | N
         ProductIdentifier.kind == kind, ProductIdentifier.value == value,
         ProductIdentifier.shop_id.is_(None) if shop_id is None else ProductIdentifier.shop_id == shop_id))
     if other and other.product_id != product_id:
-        raise conflict(f"This {'EAN' if kind == 'gtin' else 'code'} already belongs to '{other.product.name}'")
+        raise conflict(f"Deze {'EAN' if kind == 'gtin' else 'code'} hoort al bij {other.product.name}.")
 
 
 def _set_main_identifier(db: Session, p: Product, kind: str, raw: str | None) -> None:
@@ -98,11 +99,11 @@ def _apply(db: Session, p: Product, body: ProductIn) -> None:
     if body.set_id is not None:
         get_or_404(db, PokemonSet, body.set_id, "Set")
     if body.category_id is not None:
-        get_or_404(db, ProductCategory, body.category_id, "Category")
+        get_or_404(db, ProductCategory, body.category_id, "Producttype")
     dup = db.scalar(select(Product).where(Product.set_id == body.set_id, Product.name == body.name,
                                           Product.language == body.language))
     if dup and dup.id != p.id:
-        raise conflict("A product with this name and language already exists in this set")
+        raise conflict("Dit product staat al in deze set, in dezelfde taal.")
     data = body.model_dump(exclude={"ean", "product_code"})
     data["image_url"] = str(body.image_url) if body.image_url else None
     for k, v in data.items():
@@ -116,7 +117,7 @@ def _load(db: Session, product_id: int) -> Product:
         selectinload(Product.identifiers), selectinload(Product.watchlists).selectinload(ProductWatchlist.shop),
         selectinload(Product.set), selectinload(Product.category)))
     if p is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Product not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Product niet gevonden.")
     return p
 
 
@@ -129,7 +130,7 @@ def list_categories(db: Session = Depends(get_db)):
 @router.post("/categories", response_model=CategoryOut, status_code=201, dependencies=[Depends(require_platform_admin)])
 def create_category(body: CategoryIn, db: Session = Depends(get_db)):
     if db.scalar(select(ProductCategory).where(func.lower(ProductCategory.name) == body.name.lower())):
-        raise conflict("This product type already exists")
+        raise conflict("Dit producttype bestaat al.")
     c = ProductCategory(name=body.name, is_builtin=False)
     db.add(c)
     db.commit()
@@ -138,11 +139,11 @@ def create_category(body: CategoryIn, db: Session = Depends(get_db)):
 
 @router.delete("/categories/{category_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
 def delete_category(category_id: int, db: Session = Depends(get_db)):
-    c = get_or_404(db, ProductCategory, category_id, "Category")
+    c = get_or_404(db, ProductCategory, category_id, "Producttype")
     if c.is_builtin:
-        raise conflict("Built-in product types cannot be deleted")
+        raise conflict("Standaardtypes kun je niet verwijderen.")
     if db.scalar(select(func.count(Product.id)).where(Product.category_id == c.id)):
-        raise conflict("Products still use this type")
+        raise conflict("Er zijn nog producten met dit type.")
     db.delete(c)
     db.commit()
     return Response(status_code=204)
@@ -162,6 +163,7 @@ def list_products(
     stmt = select(Product).options(
         selectinload(Product.identifiers), selectinload(Product.watchlists).selectinload(ProductWatchlist.shop),
         selectinload(Product.set), selectinload(Product.category))
+    stmt = stmt.where(without_demo(db, Product))
     rank: dict[int, int] = {}
     if q:   # exact text first, then what the description could mean, best first
         like = f"%{q}%"
@@ -225,7 +227,7 @@ def patch_product(product_id: int, body: ProductPatch, db: Session = Depends(get
             continue   # a switch is on or off, never empty
         setattr(p, k, v)
     if p.target_price_cents is not None and p.max_price_cents is not None and p.max_price_cents < p.target_price_cents:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Maximum price cannot be lower than the target price")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "De maximumprijs kan niet lager zijn dan de doelprijs.")
     db.commit()
     return _out(db, _load(db, p.id), user)
 
@@ -241,10 +243,10 @@ def delete_product(product_id: int, db: Session = Depends(get_db), user: User = 
     p = get_or_404(db, Product, product_id, "Product")
     require_edit(user, p)
     if any(_in_use(db, c, p.id) for c in (StockSnapshot.product_id, PriceHistory.product_id)):
-        raise conflict("This product has price/stock history. Stop monitoring it instead of deleting, so history is kept.")
+        raise conflict("Dit product heeft al een geschiedenis. Zet volgen uit in plaats van verwijderen, dan blijft die bewaard.")
     if any(_in_use(db, c, p.id) for c in (PurchaseHistory.product_id, PurchasePreparation.product_id,
                                           DealRecord.product_id)):
-        raise conflict("This product is part of someone's purchases or deals. Stop monitoring it instead of deleting.")
+        raise conflict("Dit product hoort bij aankopen of beslissingen. Zet volgen uit in plaats van verwijderen.")
     db.delete(p)
     db.commit()
     return Response(status_code=204)
@@ -260,12 +262,12 @@ def match(body: MatchIn, db: Session = Depends(get_db)) -> list[dict]:
 def add_identifier(product_id: int, body: IdentifierIn, db: Session = Depends(get_db)):
     p = get_or_404(db, Product, product_id, "Product")
     if body.shop_id is not None:
-        get_or_404(db, Shop, body.shop_id, "Shop")
+        get_or_404(db, Shop, body.shop_id, "Winkel")
     value = _clean_identifier(body.kind, body.value)
     _ensure_identifier_free(db, body.kind, value, body.shop_id, p.id)
     if db.scalar(select(ProductIdentifier).where(ProductIdentifier.product_id == p.id, ProductIdentifier.kind == body.kind,
                                                  ProductIdentifier.value == value)):
-        raise conflict("This identifier is already linked")
+        raise conflict("Dit nummer is al gekoppeld.")
     ident = ProductIdentifier(product_id=p.id, kind=body.kind, value=value, shop_id=body.shop_id, verified=body.verified)
     db.add(ident)
     db.commit()
@@ -275,9 +277,9 @@ def add_identifier(product_id: int, body: IdentifierIn, db: Session = Depends(ge
 @router.delete("/products/{product_id}/identifiers/{identifier_id}", status_code=204)
 def delete_identifier(product_id: int, identifier_id: int, db: Session = Depends(get_db),
                       user: User = Depends(get_current_user)):
-    ident = get_or_404(db, ProductIdentifier, identifier_id, "Identifier")
+    ident = get_or_404(db, ProductIdentifier, identifier_id, "Nummer")
     if ident.product_id != product_id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Identifier not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Nummer niet gevonden.")
     require_edit(user, ident)
     db.delete(ident)
     db.commit()
@@ -301,10 +303,10 @@ def _follow(user: User, product: Product) -> None:
 def add_watchlist(product_id: int, body: WatchlistIn, db: Session = Depends(get_db),
                   user: User = Depends(get_current_user)):
     product = get_or_404(db, Product, product_id, "Product")
-    check_shop_url(get_or_404(db, Shop, body.shop_id, "Shop"), str(body.product_url) if body.product_url else None)
+    check_shop_url(get_or_404(db, Shop, body.shop_id, "Winkel"), str(body.product_url) if body.product_url else None)
     if db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_id == product_id,
                                                 ProductWatchlist.shop_id == body.shop_id)):
-        raise conflict("This shop is already linked to the product")
+        raise conflict("Deze winkel is al aan dit product gekoppeld.")
     if body.is_active:
         _check_watch_room(db, user)
         _follow(user, product)
@@ -320,11 +322,11 @@ def add_watchlist(product_id: int, body: WatchlistIn, db: Session = Depends(get_
 @router.put("/watchlists/{watch_id}", response_model=WatchlistOut)
 def update_watchlist(watch_id: int, body: WatchlistIn, db: Session = Depends(get_db),
                      user: User = Depends(get_current_user)):
-    w = get_or_404(db, ProductWatchlist, watch_id, "Shop link")
+    w = get_or_404(db, ProductWatchlist, watch_id, "Winkelkoppeling")
     if body.is_active and not w.is_active:
         _check_watch_room(db, user)
     if body.shop_id != w.shop_id:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Shop cannot be changed; remove and re-add the link")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "De winkel kun je niet wijzigen. Haal de koppeling weg en voeg een nieuwe toe.")
     check_shop_url(w.shop, str(body.product_url) if body.product_url else None)
     if body.is_active:
         _follow(user, w.product)
@@ -338,7 +340,7 @@ def update_watchlist(watch_id: int, body: WatchlistIn, db: Session = Depends(get
 
 @router.delete("/watchlists/{watch_id}", status_code=204)
 def delete_watchlist(watch_id: int, db: Session = Depends(get_db)):
-    db.delete(get_or_404(db, ProductWatchlist, watch_id, "Shop link"))
+    db.delete(get_or_404(db, ProductWatchlist, watch_id, "Winkelkoppeling"))
     db.commit()
     return Response(status_code=204)
 
@@ -346,7 +348,7 @@ def delete_watchlist(watch_id: int, db: Session = Depends(get_db)):
 @router.post("/watchlists/{watch_id}/manual-check", response_model=WatchlistOut, status_code=201)
 def manual_check(watch_id: int, body: ManualCheckIn, db: Session = Depends(get_db)):
     """Record what the user saw on the shop's product page. Stored with source='manual'."""
-    w = get_or_404(db, ProductWatchlist, watch_id, "Shop link")
+    w = get_or_404(db, ProductWatchlist, watch_id, "Winkelkoppeling")
     now = datetime.now(timezone.utc)
     db.add(StockSnapshot(product_id=w.product_id, shop_id=w.shop_id, observed_at=now, stock_status=body.stock_status,
                          quantity=body.quantity, price_cents=body.price_cents, product_url=w.product_url,
@@ -355,6 +357,6 @@ def manual_check(watch_id: int, body: ManualCheckIn, db: Session = Depends(get_d
         db.add(PriceHistory(product_id=w.product_id, shop_id=w.shop_id, kind=PriceKind.retail,
                             price_cents=body.price_cents, source="manual", observed_at=now))
     db.add(ScannerLog(shop_id=w.shop_id, product_id=w.product_id, started_at=now, finished_at=now,
-                      result=ScanResult.success, message="Manual check" + (f": {body.note}" if body.note else "")))
+                      result=ScanResult.success, message="Zelf gecontroleerd" + (f": {body.note}" if body.note else "")))
     db.commit()
     return _watch_out(db, w)

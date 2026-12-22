@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
-import { Alert, Badge, Button, Card, Checkbox, Input, PageHeader, Table } from "@/components/ui";
-import { api } from "@/lib/api";
+import { Alert, Badge, Button, Card, Checkbox, Input, LoadError, Loading, PageHeader, Table } from "@/components/ui";
+import { api, parseTime } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { TwoStepCard } from "@/components/security/TwoStepCard";
+import { confirmAction } from "@/lib/feedback";
 
 type Account = {
   id: number; username: string; is_owner: boolean; simple_mode: boolean; telegram_chat_id: string | null; is_me: boolean;
@@ -21,7 +22,7 @@ function linkFor(code: string) {
 function LinkBox({ name, link, expires }: { name: string; link: string; expires: string }) {
   const [copied, setCopied] = useState(false);
   const until = new Intl.DateTimeFormat("nl-NL", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
-    .format(new Date(expires));
+    .format(parseTime(expires));
   const canShare = typeof navigator !== "undefined" && "share" in navigator;
   return (
     <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-900 dark:bg-blue-950">
@@ -33,7 +34,7 @@ function LinkBox({ name, link, expires }: { name: string; link: string; expires:
           {copied ? "Gekopieerd" : "Kopieer link"}
         </Button>
         {canShare && <Button type="button" variant="secondary"
-          onClick={() => void navigator.share({ text: `Je login voor de TCG sniper app: ${link}` }).catch(() => undefined)}>Deel link</Button>}
+          onClick={() => void navigator.share({ text: `Je login voor LootTracker: ${link}` }).catch(() => undefined)}>Deel link</Button>}
       </div>
       <p className="text-xs text-zinc-600 dark:text-zinc-400">De link werkt één keer en verloopt op {until}. Werkt hij niet meer? Maak hieronder een nieuwe.</p>
     </div>
@@ -90,6 +91,7 @@ function MyAccount({ me, onDone }: { me: Account; onDone: () => Promise<void> })
               return "Testbericht verstuurd. Kijk in Telegram.";
             })}>Test</Button>
             {me.telegram_chat_id && <Button variant="danger" disabled={busy} onClick={() => void run(async () => {
+              if (!(await confirmAction("Telegram ontkoppelen? Je krijgt dan geen meldingen meer op je telefoon.", { yes: "Ontkoppelen" }))) return "Niets veranderd.";
               await api("/api/me", { method: "PUT", body: JSON.stringify({ clear_telegram: true }) });
               setChat("");
               await onDone();
@@ -152,13 +154,13 @@ function AccountRow({ a, owner, onDone }: { a: Account; owner: boolean; onDone: 
               return "Nieuwe link gemaakt. Oude links werken niet meer.";
             })}>Nieuwe inloglink</Button>
             {a.two_step_enabled && <Button variant="secondary" disabled={busy} title="Als de telefoon en de herstelcodes kwijt zijn" onClick={() => void run(async () => {
-              if (!window.confirm(`Tweestapsverificatie van ${a.username} uitzetten? Doe dit alleen als je zeker weet dat ${a.username} het zelf vraagt.`)) return "Niets veranderd.";
+              if (!(await confirmAction(`Tweestapsverificatie van ${a.username} uitzetten? Doe dit alleen als je zeker weet dat ${a.username} het zelf vraagt.`, { yes: "Uitzetten" }))) return "Niets veranderd.";
               await api(`/api/team/users/${a.id}/two-step`, { method: "DELETE" });
               await onDone();
               return `Tweestapsverificatie van ${a.username} staat uit. ${a.username} kan hem zelf weer aanzetten.`;
             })}>Tweestap uitzetten</Button>}
             <Button variant="danger" disabled={busy} onClick={() => void run(async () => {
-              if (!window.confirm(`Login van ${a.username} verwijderen?`)) return "Niet verwijderd.";
+              if (!(await confirmAction(`Login van ${a.username} verwijderen? ${a.username} kan er dan niet meer in.`))) return "Niet verwijderd.";
               await api(`/api/team/users/${a.id}`, { method: "DELETE" });
               await onDone();
               return "Verwijderd.";
@@ -184,7 +186,8 @@ export default function TeamPage() {
   return (
     <div className="max-w-3xl space-y-6">
       <PageHeader title="Team & logins" description="Iedereen met een login ziet dezelfde gegevens. Ieder kiest zelf simpele modus en een eigen Telegram-chat voor meldingen." />
-      {error && <Alert>{error}</Alert>}
+      {error && <LoadError text={error} retry={reload} />}
+      {!data && !error && <Loading />}
       {me && <MyAccount key={`${me.id}-${me.telegram_chat_id}-${me.simple_mode}`} me={me} onDone={done} />}
       {me && <TwoStepCard />}
       {owner && <AddAccount onDone={done} />}

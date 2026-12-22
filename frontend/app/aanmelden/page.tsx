@@ -28,6 +28,7 @@ export default function SignupPage() {
   }, [status, router]);
 
   useEffect(() => {
+    document.title = "Gratis proberen · LootTracker";
     api<{ trial_days: number; offer_places_left: number }>("/api/auth/offer").then(setOffer).catch(() => undefined);
   }, []);
 

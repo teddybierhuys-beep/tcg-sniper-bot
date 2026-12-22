@@ -142,7 +142,7 @@ def setup(request: Request, body: Credentials, response: Response, db: Session =
     """Create the very first (owner) account: the app owner's own business. Only possible while no
     account exists. More logins are added by the owner on the Team page."""
     if db.scalar(select(func.count(User.id))) > 0:
-        raise HTTPException(status.HTTP_409_CONFLICT, "An account already exists")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Er is al een account.")
     ws = db.scalar(select(Workspace).where(Workspace.is_platform.is_(True)).order_by(Workspace.id)) \
         or _new_workspace(db, "Mijn bedrijf", platform=True)
     user = User(username=body.username, password_hash=hash_password(body.password), is_owner=True, workspace_id=ws.id)
@@ -227,7 +227,7 @@ def login(request: Request, body: LoginRequest, response: Response, db: Session 
         log.warning("Failed login attempt")
         if user is not None:
             two_step.register_failure(db, user)
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong username or password")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "De gebruikersnaam of het wachtwoord klopt niet.")
     return _finish_login(db, user, response)
 
 
@@ -262,7 +262,7 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)) 
 def change_password(request: Request, body: ChangePasswordRequest, response: Response,
                     user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     if not verify_password(body.current_password, user.password_hash):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is wrong")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Je huidige wachtwoord klopt niet.")
     user.password_hash = hash_password(body.new_password)
     drop_access(db, user)
     db.commit()

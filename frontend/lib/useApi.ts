@@ -18,7 +18,7 @@ export function useApi<T>(path: string | null) {
       setData(fresh);
       setError(null);
     } catch (e) {
-      if (request === latest.current) setError(e instanceof Error ? e.message : "Could not load data");
+      if (request === latest.current) setError(e instanceof Error ? e.message : "Laden is niet gelukt");
     }
   }, [path]);
 
@@ -38,4 +38,19 @@ export function useSettled<T>(value: T, ms = 300): T {
     return () => clearTimeout(t);
   }, [value, ms]);
   return settled;
+}
+
+/** Reads again every so often while the page is on screen, and right away when you come back to it. */
+export function useAutoRefresh(reload: () => unknown, everyMs = 60_000) {
+  useEffect(() => {
+    let last = Date.now();
+    const refresh = () => {
+      if (document.hidden || Date.now() - last < Math.min(everyMs, 15_000)) return;
+      last = Date.now();
+      void reload();
+    };
+    const timer = setInterval(refresh, everyMs);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [reload, everyMs]);
 }

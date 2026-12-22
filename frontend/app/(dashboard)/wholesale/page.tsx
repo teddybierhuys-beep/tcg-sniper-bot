@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
 import { Modal } from "@/components/Modal";
-import { Alert, Badge, Button, Card, Checkbox, EmptyState, Input, PageHeader, Select, Textarea } from "@/components/ui";
+import { Alert, Badge, Button, Card, Checkbox, EmptyState, Input, LoadError, Loading, PageHeader, Select, Textarea } from "@/components/ui";
 import { api, eurosToCents, formatDate, formatMoney } from "@/lib/api";
 import type { Product, Supplier } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
+import { confirmAction } from "@/lib/feedback";
 
 const STATUS: Record<Supplier["status"], { label: string; tone: "gray" | "blue" | "amber" | "green" | "red" }> = {
-  lead: { label: "Lead", tone: "gray" }, contacted: { label: "Contacted", tone: "blue" }, applied: { label: "Account requested", tone: "amber" },
-  approved: { label: "Approved", tone: "green" }, rejected: { label: "Rejected", tone: "red" },
+  lead: { label: "Nog benaderen", tone: "gray" }, contacted: { label: "Benaderd", tone: "blue" }, applied: { label: "Account aangevraagd", tone: "amber" },
+  approved: { label: "Goedgekeurd", tone: "green" }, rejected: { label: "Afgewezen", tone: "red" },
 };
 
 function SupplierForm({ s, onDone }: { s?: Supplier; onDone: () => void }) {
@@ -31,34 +32,34 @@ function SupplierForm({ s, onDone }: { s?: Supplier; onDone: () => void }) {
       try {
         await api(s ? `/api/suppliers/${s.id}` : "/api/suppliers", { method: s ? "PUT" : "POST", body: JSON.stringify({ ...body, verified }) });
         onDone();
-      } catch (err) { setError(err instanceof Error ? err.message : "Could not save"); }
+      } catch (err) { setError(err instanceof Error ? err.message : "Opslaan is niet gelukt"); }
     }}>
       <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
-        <Input label="Company name" value={f.name} onChange={set("name")} required />
-        <Input label="Country (2 letters)" value={f.country} onChange={set("country")} maxLength={2} />
+        <Input label="Bedrijfsnaam" value={f.name} onChange={set("name")} required />
+        <Input label="Land (2 letters)" value={f.country} onChange={set("country")} maxLength={2} />
       </div>
       <Input label="Website" type="url" value={f.website} onChange={set("website")} placeholder="https://" />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input label="Contact e-mail" type="email" value={f.contact_email} onChange={set("contact_email")} />
-        <Input label="Contact phone" value={f.contact_phone} onChange={set("contact_phone")} />
+        <Input label="E-mailadres" type="email" value={f.contact_email} onChange={set("contact_email")} />
+        <Input label="Telefoonnummer" value={f.contact_phone} onChange={set("contact_phone")} />
       </div>
-      <Textarea label="Business requirements" value={f.business_requirements} onChange={set("business_requirements")} placeholder="e.g. KvK number, VAT number, physical shop" />
+      <Textarea label="Wat vragen ze van je?" value={f.business_requirements} onChange={set("business_requirements")} placeholder="Bijv. KvK-nummer, btw-nummer, fysieke winkel" />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input label="Product categories" value={f.product_categories} onChange={set("product_categories")} placeholder="Booster boxes, ETBs" />
-        <Input label="Minimum order" value={f.minimum_order} onChange={set("minimum_order")} placeholder="e.g. €500 or 1 case" />
+        <Input label="Wat verkopen ze?" value={f.product_categories} onChange={set("product_categories")} placeholder="Booster boxes, ETB's" />
+        <Input label="Minimale bestelling" value={f.minimum_order} onChange={set("minimum_order")} placeholder="Bijv. € 500 of 1 doos" />
       </div>
-      <Textarea label="Shipping conditions" value={f.shipping_conditions} onChange={set("shipping_conditions")} />
+      <Textarea label="Verzending" value={f.shipping_conditions} onChange={set("shipping_conditions")} />
       <Select label="Status" value={f.status} onChange={set("status")}>
         {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
       </Select>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Input label="Source link (where the details come from)" type="url" value={f.source_url} onChange={set("source_url")} placeholder="https://" />
-        <Input label="Last verified on" type="date" value={f.last_verified_at} onChange={set("last_verified_at")} />
+        <Input label="Link waar je dit hebt gevonden" type="url" value={f.source_url} onChange={set("source_url")} placeholder="https://" />
+        <Input label="Nagekeken op" type="date" value={f.last_verified_at} onChange={set("last_verified_at")} />
       </div>
-      <Checkbox label="Verified" hint="Only tick this after confirming the details from an official source (needs a source link)." checked={verified} onChange={(e) => setVerified(e.target.checked)} />
-      <Textarea label="Notes" value={f.notes} onChange={set("notes")} />
+      <Checkbox label="Nagekeken" hint="Vink dit aan als je de gegevens bij een officiële bron hebt gecontroleerd (met link)." checked={verified} onChange={(e) => setVerified(e.target.checked)} />
+      <Textarea label="Notities" value={f.notes} onChange={set("notes")} />
       {error && <Alert>{error}</Alert>}
-      <div className="flex justify-end"><Button type="submit">Save supplier</Button></div>
+      <div className="flex justify-end"><Button type="submit">Groothandel opslaan</Button></div>
     </form>
   );
 }
@@ -71,35 +72,35 @@ function QuoteForm({ s, products, onDone }: { s: Supplier; products: Product[]; 
     <form className="space-y-3" onSubmit={async (e) => {
       e.preventDefault();
       const price = eurosToCents(f.price), ship = eurosToCents(f.ship);
-      if (price === null || Number.isNaN(price) || Number.isNaN(ship)) { setError("Enter prices like 42,50"); return; }
+      if (price === null || Number.isNaN(price) || Number.isNaN(ship)) { setError("Vul prijzen in zoals 42,50"); return; }
       try {
         await api(`/api/suppliers/${s.id}/quotes`, { method: "POST", body: JSON.stringify({
           product_id: f.product_id ? Number(f.product_id) : null, description: f.description, unit_price_cents: price,
           minimum_quantity: f.min ? Number(f.min) : null, shipping_cents: ship, valid_until: f.valid_until || null,
           received_at: f.received_at || null, resale_permitted: f.resale === "unknown" ? null : f.resale === "yes", notes: f.notes || null }) });
         onDone();
-      } catch (err) { setError(err instanceof Error ? err.message : "Could not save"); }
+      } catch (err) { setError(err instanceof Error ? err.message : "Opslaan is niet gelukt"); }
     }}>
-      <Select label="Product (needed for the bulk comparison)" value={f.product_id} onChange={set("product_id")}>
-        <option value="">Not linked</option>
+      <Select label="Product (nodig om te vergelijken)" value={f.product_id} onChange={set("product_id")}>
+        <option value="">Geen</option>
         {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.language})</option>)}
       </Select>
-      <Input label="What is offered" value={f.description} onChange={set("description")} placeholder="e.g. ETB, case of 10" required />
+      <Input label="Wat bieden ze aan?" value={f.description} onChange={set("description")} placeholder="Bijv. ETB, doos van 10" required />
       <div className="grid gap-3 sm:grid-cols-3">
-        <Input label="Price per unit (€, excl. shipping)" inputMode="decimal" value={f.price} onChange={set("price")} required />
-        <Input label="Minimum quantity" type="number" min={1} value={f.min} onChange={set("min")} />
-        <Input label="Shipping (€, total)" inputMode="decimal" value={f.ship} onChange={set("ship")} />
+        <Input label="Prijs per stuk (€)" inputMode="decimal" value={f.price} onChange={set("price")} required />
+        <Input label="Minimaal aantal" type="number" min={1} value={f.min} onChange={set("min")} />
+        <Input label="Verzending totaal (€)" inputMode="decimal" value={f.ship} onChange={set("ship")} />
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <Input label="Received on" type="date" value={f.received_at} onChange={set("received_at")} />
-        <Input label="Valid until" type="date" value={f.valid_until} onChange={set("valid_until")} />
-        <Select label="Resale allowed?" value={f.resale} onChange={set("resale")}>
-          <option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option>
+        <Input label="Ontvangen op" type="date" value={f.received_at} onChange={set("received_at")} />
+        <Input label="Geldig tot" type="date" value={f.valid_until} onChange={set("valid_until")} />
+        <Select label="Doorverkopen?" value={f.resale} onChange={set("resale")}>
+          <option value="unknown">Onbekend</option><option value="yes">Mag</option><option value="no">Mag niet</option>
         </Select>
       </div>
-      <Textarea label="Notes" value={f.notes} onChange={set("notes")} />
+      <Textarea label="Notities" value={f.notes} onChange={set("notes")} />
       {error && <Alert>{error}</Alert>}
-      <div className="flex justify-end"><Button type="submit">Save quote</Button></div>
+      <div className="flex justify-end"><Button type="submit">Offerte opslaan</Button></div>
     </form>
   );
 }
@@ -112,13 +113,14 @@ export default function WholesalePage() {
   const [msg, setMsg] = useState<string | null>(null);
   return (
     <div className="space-y-5">
-      <PageHeader title="Wholesale Finder"
-        description="Keep track of distributors and wholesalers: what they require, your contact status and the quotes you received. Nothing here is looked up automatically: you add what you have verified yourself."
-        actions={<Button onClick={() => setEditing("new")}><Plus size={15} className="mr-1 inline" />Add supplier</Button>} />
-      <Alert kind="info">Most distributors and wholesalers only sell to registered businesses (for example with a KvK and VAT number): check each one. Mark a supplier &ldquo;verified&rdquo; only when you checked its details at an official source.</Alert>
-      {error && <Alert>{error}</Alert>}
+      <PageHeader title="Groothandels"
+        description="Je eigen lijst met groothandels: wat ze vragen, hoe ver je bent en welke offertes je hebt. De app zoekt hier niets zelf op."
+        actions={<Button onClick={() => setEditing("new")}><Plus size={15} className="mr-1 inline" />Groothandel toevoegen</Button>} />
+      <Alert kind="info">De meeste groothandels verkopen alleen aan bedrijven met een KvK- en btw-nummer. Vraag het steeds na.</Alert>
+      {error && <LoadError text={error} retry={reload} />}
+      {!data && !error && <Loading />}
       {msg && <Alert>{msg}</Alert>}
-      {data && data.length === 0 && <EmptyState>No suppliers yet. Add a wholesaler or distributor you want to contact.</EmptyState>}
+      {data && data.length === 0 && <EmptyState>Nog geen groothandels. Voeg er een toe die je wilt benaderen.</EmptyState>}
       <div className="grid gap-4 lg:grid-cols-2">
         {data?.map((s) => (
           <Card key={s.id}>
@@ -128,43 +130,43 @@ export default function WholesalePage() {
                   <h2 className="font-semibold">{s.name}</h2>
                   {s.country && <span className="text-xs text-zinc-500">{s.country}</span>}
                   <Badge tone={STATUS[s.status].tone}>{STATUS[s.status].label}</Badge>
-                  {s.verified ? <Badge tone="green">Verified</Badge> : <Badge tone="amber">Unverified lead</Badge>}
+                  {s.verified ? <Badge tone="green">Nagekeken</Badge> : <Badge tone="amber">Niet nagekeken</Badge>}
                 </div>
                 {s.website && <a href={s.website} target="_blank" rel="noopener noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-xs text-blue-600 hover:underline dark:text-blue-400">{s.website} <ExternalLink size={11} /></a>}
               </div>
-              <button onClick={() => setEditing(s)} className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" aria-label={`Edit ${s.name}`}><Pencil size={15} /></button>
+              <button onClick={() => setEditing(s)} className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" aria-label={`${s.name} aanpassen`}><Pencil size={15} /></button>
               <button onClick={async () => {
-                if (!confirm(`Delete ${s.name} and its quotes?`)) return;
-                try { await api(`/api/suppliers/${s.id}`, { method: "DELETE" }); void reload(); } catch (err) { setMsg(err instanceof Error ? err.message : "Failed"); }
-              }} className="p-1.5 text-zinc-500 hover:text-red-600" aria-label={`Delete ${s.name}`}><Trash2 size={15} /></button>
+                if (!(await confirmAction(`${s.name} en alle offertes verwijderen?`))) return;
+                try { await api(`/api/suppliers/${s.id}`, { method: "DELETE" }); void reload(); } catch (err) { setMsg(err instanceof Error ? err.message : "Dat is niet gelukt"); }
+              }} className="p-1.5 text-zinc-500 hover:text-red-600" aria-label={`${s.name} verwijderen`}><Trash2 size={15} /></button>
             </div>
             <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-              {s.business_requirements && <><dt className="text-zinc-500">Requirements</dt><dd>{s.business_requirements}</dd></>}
-              {s.product_categories && <><dt className="text-zinc-500">Products</dt><dd>{s.product_categories}</dd></>}
-              {s.minimum_order && <><dt className="text-zinc-500">Minimum order</dt><dd>{s.minimum_order}</dd></>}
-              {s.shipping_conditions && <><dt className="text-zinc-500">Shipping</dt><dd>{s.shipping_conditions}</dd></>}
+              {s.business_requirements && <><dt className="text-zinc-500">Ze vragen</dt><dd>{s.business_requirements}</dd></>}
+              {s.product_categories && <><dt className="text-zinc-500">Producten</dt><dd>{s.product_categories}</dd></>}
+              {s.minimum_order && <><dt className="text-zinc-500">Minimale bestelling</dt><dd>{s.minimum_order}</dd></>}
+              {s.shipping_conditions && <><dt className="text-zinc-500">Verzending</dt><dd>{s.shipping_conditions}</dd></>}
               {(s.contact_email || s.contact_phone) && <><dt className="text-zinc-500">Contact</dt><dd>{[s.contact_email, s.contact_phone].filter(Boolean).join(" · ")}</dd></>}
-              <dt className="text-zinc-500">Source</dt><dd>{s.source_url ? <a className="underline" href={s.source_url} target="_blank" rel="noopener noreferrer">link</a> : "none"}{s.last_verified_at ? ` · checked ${formatDate(s.last_verified_at)}` : ""}</dd>
+              <dt className="text-zinc-500">Bron</dt><dd>{s.source_url ? <a className="underline" href={s.source_url} target="_blank" rel="noopener noreferrer">link</a> : "geen"}{s.last_verified_at ? ` · nagekeken ${formatDate(s.last_verified_at)}` : ""}</dd>
             </dl>
             {s.notes && <p className="mt-2 rounded-md bg-zinc-50 p-2 text-sm dark:bg-zinc-950/50">{s.notes}</p>}
             <div className="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
               <div className="mb-1 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Quotes</span>
-                <button onClick={() => setQuoteFor(s)} className="text-xs text-blue-600 hover:underline dark:text-blue-400">+ Add quote</button>
+                <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Offertes</span>
+                <button onClick={() => setQuoteFor(s)} className="text-xs text-blue-600 hover:underline dark:text-blue-400">+ Offerte toevoegen</button>
               </div>
-              {s.quotes.length === 0 ? <p className="text-xs text-zinc-500">No quotes recorded.</p> : (
+              {s.quotes.length === 0 ? <p className="text-xs text-zinc-500">Nog geen offertes.</p> : (
                 <ul className="space-y-1.5">
                   {s.quotes.map((q) => (
                     <li key={q.id} className={`flex items-start gap-2 text-sm ${q.expired ? "opacity-60" : ""}`}>
                       <div className="flex-1">
                         <span className="font-medium">{q.description}</span>{q.product && <span className="text-xs text-zinc-500"> · {q.product}</span>}
                         <div className="text-xs text-zinc-500">
-                          {formatMoney(q.unit_price_cents)} per unit{q.minimum_quantity ? ` · min ${q.minimum_quantity}` : ""}{q.shipping_cents != null ? ` · shipping ${formatMoney(q.shipping_cents)}` : ""}
-                          {q.valid_until ? ` · valid until ${formatDate(q.valid_until)}` : ""}{q.expired ? " (expired)" : ""}
-                          {" · resale "}{q.resale_permitted == null ? "unknown" : q.resale_permitted ? "allowed" : "not allowed"}
+                          {formatMoney(q.unit_price_cents)} per stuk{q.minimum_quantity ? ` · minimaal ${q.minimum_quantity}` : ""}{q.shipping_cents != null ? ` · verzending ${formatMoney(q.shipping_cents)}` : ""}
+                          {q.valid_until ? ` · geldig tot ${formatDate(q.valid_until)}` : ""}{q.expired ? " (verlopen)" : ""}
+                          {" · doorverkopen "}{q.resale_permitted == null ? "onbekend" : q.resale_permitted ? "mag" : "mag niet"}
                         </div>
                       </div>
-                      <button aria-label="Delete quote" className="text-zinc-400 hover:text-red-600" onClick={async () => { await api(`/api/suppliers/${s.id}/quotes/${q.id}`, { method: "DELETE" }); void reload(); }}><Trash2 size={13} /></button>
+                      <button aria-label="Offerte verwijderen" className="text-zinc-400 hover:text-red-600" onClick={async () => { if (!(await confirmAction("Deze offerte verwijderen?"))) return; await api(`/api/suppliers/${s.id}/quotes/${q.id}`, { method: "DELETE" }); void reload(); }}><Trash2 size={13} /></button>
                     </li>
                   ))}
                 </ul>
@@ -173,9 +175,9 @@ export default function WholesalePage() {
           </Card>
         ))}
       </div>
-      {editing && <Modal wide title={editing === "new" ? "Add supplier" : `Edit ${editing.name}`} onClose={() => setEditing(null)}>
+      {editing && <Modal wide title={editing === "new" ? "Groothandel toevoegen" : `${editing.name} aanpassen`} onClose={() => setEditing(null)}>
         <SupplierForm s={editing === "new" ? undefined : editing} onDone={() => { setEditing(null); void reload(); }} /></Modal>}
-      {quoteFor && products && <Modal wide title={`Quote from ${quoteFor.name}`} onClose={() => setQuoteFor(null)}>
+      {quoteFor && products && <Modal wide title={`Offerte van ${quoteFor.name}`} onClose={() => setQuoteFor(null)}>
         <QuoteForm s={quoteFor} products={products} onDone={() => { setQuoteFor(null); void reload(); }} /></Modal>}
     </div>
   );

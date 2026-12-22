@@ -52,11 +52,11 @@ def current_value(db: Session, product: Product) -> dict:
     sales = market["completed_sales"]
     if sales:
         return {"unit_value_cents": sales["median_cents"], "basis": "market",
-                "basis_text": f"Median of {sales['count']} verified sales (30 days)", "includes_demo": market["includes_demo"]}
+                "basis_text": f"middelste prijs van {sales['count']} {'verkoop' if sales['count'] == 1 else 'verkopen'} in 30 dagen", "includes_demo": market["includes_demo"]}
     if product.expected_resale_cents:
         return {"unit_value_cents": product.expected_resale_cents, "basis": "estimate",
-                "basis_text": "Your expected resale price (no recent sales data)", "includes_demo": False}
-    return {"unit_value_cents": None, "basis": "unknown", "basis_text": "No sales data and no expected resale price",
+                "basis_text": "je eigen schatting (geen recente verkopen bekend)", "includes_demo": False}
+    return {"unit_value_cents": None, "basis": "unknown", "basis_text": "onbekend, vul bij het product een verwachte verkoopprijs in",
             "includes_demo": False}
 
 
@@ -120,7 +120,7 @@ def inventory(db: Session, settings: UserSettings) -> dict:
 def validate_sale_quantity(db: Session, lot: PurchaseHistory, quantity: int, exclude_sale_id: int | None = None) -> None:
     left = lot.quantity - sold_quantity(db, lot.id, exclude_sale_id)
     if quantity > left:
-        raise InventoryError(f"Only {left} unit(s) of this purchase are still in stock.")
+        raise InventoryError(f"Hiervan {'is er' if left == 1 else 'zijn er'} nog maar {left} op voorraad.")
 
 
 def monthly(db: Session, months: int = 12) -> list[dict]:

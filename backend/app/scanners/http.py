@@ -81,15 +81,15 @@ class PoliteClient:
         request = self._client.build_request("GET", url)
         for _ in range(MAX_REDIRECTS + 1):
             if self._check_address and not is_public(request.url.host):
-                raise AdapterError("This address is not a public website", retryable=False)
+                raise AdapterError("Dit adres is geen openbare website", retryable=False)
             r = self._client.send(request)
             if r.next_request is None:
                 return r
             if not same_site(str(r.next_request.url), url):
-                raise AdapterError("The page redirects to another website. Check the product link.", retryable=False,
+                raise AdapterError("De pagina stuurt door naar een andere website. Controleer de link.", retryable=False,
                                    http_status=r.status_code)
             request = r.next_request
-        raise AdapterError("The page keeps redirecting", retryable=False)
+        raise AdapterError("De pagina blijft doorsturen", retryable=False)
 
     def close(self) -> None:
         self._client.close()
@@ -120,15 +120,15 @@ class PoliteClient:
                     parser.parse(r.text.splitlines())
                     self._robots[base] = parser
             except httpx.HTTPError as e:
-                raise AdapterError(f"Could not read robots.txt: {e.__class__.__name__}") from e
+                raise AdapterError(f"robots.txt was niet te lezen: {e.__class__.__name__}") from e
         parser = self._robots[base]
         return parser is not None and parser.can_fetch(self.user_agent, url)
 
     def get(self, url: str) -> httpx.Response:
         if urlsplit(url).scheme not in ("http", "https"):
-            raise AdapterError("Only http(s) URLs can be scanned", retryable=False)
+            raise AdapterError("Alleen gewone weblinks (http of https) kunnen", retryable=False)
         if not self.allowed_by_robots(url):
-            message = "robots.txt does not allow automated access to this page"
+            message = "De winkel staat niet toe dat deze pagina automatisch wordt gelezen (robots.txt)"
             if self.allowed_by_robots(urljoin(url, "/")):
                 raise AdapterError(message, retryable=False)   # only this page: the rest of the shop is fine
             raise BlockedError(message)
@@ -141,23 +141,23 @@ class PoliteClient:
             try:
                 r = self._fetch(url)
             except httpx.TimeoutException:
-                last_error = AdapterError("Timed out")
+                last_error = AdapterError("De winkel reageerde niet op tijd")
                 continue
             except httpx.HTTPError as e:
-                last_error = AdapterError(f"Connection failed: {e.__class__.__name__}")
+                last_error = AdapterError(f"Geen verbinding met de winkel: {e.__class__.__name__}")
                 continue
             if r.status_code == 429:
-                raise BlockedError("Shop asked us to slow down (HTTP 429)", http_status=429)
+                raise BlockedError("De winkel vraagt om minder vaak te kijken (HTTP 429)", http_status=429)
             if r.status_code in (401, 403):
-                raise BlockedError(f"Access refused (HTTP {r.status_code}), probably bot protection", http_status=r.status_code)
+                raise BlockedError(f"Toegang geweigerd (HTTP {r.status_code}), waarschijnlijk robotbeveiliging", http_status=r.status_code)
             if r.status_code == 404:
-                raise AdapterError("Product page not found (HTTP 404)", retryable=False, http_status=404)
+                raise AdapterError("Productpagina bestaat niet (HTTP 404)", retryable=False, http_status=404)
             if r.status_code >= 500:
-                last_error = AdapterError(f"Shop server error (HTTP {r.status_code})", http_status=r.status_code)
+                last_error = AdapterError(f"Storing bij de winkel (HTTP {r.status_code})", http_status=r.status_code)
                 continue
             body_start = r.text[:20000].lower()
             if any(m in body_start for m in CHALLENGE_MARKERS) and "application/ld+json" not in body_start:
-                raise BlockedError("Page shows a bot check / queue. Not bypassed: use manual checks for this shop",
+                raise BlockedError("De pagina toont een robotcontrole of wachtrij. Controleer deze winkel zelf",
                                    http_status=r.status_code)
             return r
         assert last_error is not None
