@@ -14,6 +14,9 @@ from app.models import User, UserSession
 # still log in, pay, export or see their account.
 ALWAYS_ALLOWED = ("/api/auth", "/api/billing", "/api/me", "/api/account", "/api/feedback")
 
+# Pages that work before someone agreed to the (new) terms: log in, agree, cancel, export or delete.
+WITHOUT_TERMS = ("/api/auth", "/api/billing", "/api/account")
+
 
 def _as_aware(dt: datetime) -> datetime:
     # SQLite returns naive datetimes; we always store UTC.
@@ -35,9 +38,14 @@ def user_from_cookie(request: Request, db: Session) -> User:
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    """The logged-in person, whose workspace still has access (trial or paid; 402 otherwise)."""
+    """The logged-in person, who agreed to the terms (428 otherwise) and whose workspace still has
+    access (trial or paid; 402 otherwise)."""
     user = user_from_cookie(request, db)
+    from app.services import terms
     from app.services.billing import has_access
+    if not request.url.path.startswith(WITHOUT_TERMS) and terms.must_accept(db, user):
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED,
+                            "Ga eerst akkoord met de gebruiksvoorwaarden. Vernieuw de pagina om ze te lezen.")
     if not request.url.path.startswith(ALWAYS_ALLOWED) and not has_access(user.workspace):
         raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED,
                             "Je proefperiode of abonnement is afgelopen. Kies een abonnement om verder te gaan.")

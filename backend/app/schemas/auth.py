@@ -26,6 +26,8 @@ class AuthStatus(BaseModel):
     is_platform_admin: bool = False
     has_access: bool = True
     signup_enabled: bool = False
+    needs_terms: bool = False          # must agree to the (new) terms before using the app
+    terms_version: str | None = None
 
 
 EMAIL = r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$"
@@ -36,6 +38,12 @@ class SignupRequest(BaseModel):
     email: str = Field(max_length=254, pattern=EMAIL)
     password: str = Field(min_length=10, max_length=200)
     accept_terms: bool
+    business_use: bool   # "I use the app for my business"
+
+
+class AcceptTermsRequest(BaseModel):
+    version: str = Field(max_length=20)   # the version the person had on screen
+    accept: bool
 
 
 class ForgotPasswordRequest(BaseModel):

@@ -26,21 +26,33 @@ moeten per bedrijf worden voordat veel klanten de Product Manager gebruiken.
 | --- | --- | --- |
 | `SIGNUP_ENABLED` | `true` = nieuwe bedrijven kunnen zich aanmelden op /aanmelden | uit |
 | `TRIAL_DAYS` | Lengte van de gratis proefperiode | 14 |
-| `LAUNCH_OFFER_COUNT`, `LAUNCH_OFFER_DAYS` | Lanceringsactie: de eerste N bedrijven krijgen zoveel dagen gratis | 10, 90 |
+| `LAUNCH_OFFER_COUNT`, `LAUNCH_OFFER_DAYS` | Lanceringsactie: de eerste N bedrijven krijgen zoveel dagen gratis | 100, 90 |
 | `MOLLIE_API_KEY` | Zet abonnementen aan (Mollie). Zonder sleutel is alles gratis | leeg |
 | `PRICE_BASIC_CENTS`, `PRICE_PRO_CENTS` | Prijzen per maand in centen | 1500, 3000 |
 | `AI_LIMIT_TRIAL`, `AI_LIMIT_BASIC`, `AI_LIMIT_PRO` | AI-vragen per maand (-1 = onbeperkt) | 10, 0, 100 |
 | `RESEND_API_KEY`, `MAIL_FROM` | E-mails voor "wachtwoord vergeten" | leeg |
-| `SUPPORT_EMAIL` | Contactadres dat klanten zien | leeg |
+| `SUPPORT_EMAIL` | Contactadres dat klanten zien, ook in de voorwaarden | leeg |
+| `LEGAL_NAME`, `LEGAL_KVK`, `LEGAL_ADDRESS`, `LEGAL_CITY` | Jouw bedrijfsgegevens in de voorwaarden (naam, KvK-nummer, adres, plaats van de rechtbank) | leeg |
 
 Mollie stuurt betaalberichten naar `<jouw adres>/api/billing/webhook`; dat gaat vanzelf goed zolang
 de app via https bereikbaar is.
 
 ## Juridische teksten
 
-Concepten in `backend/app/legal/` (voorwaarden, privacy, verwerkersovereenkomst). Ze staan op
-/voorwaarden, /privacy en /verwerkersovereenkomst. Laat ze nakijken en vul de [haken] in voordat je
-`SIGNUP_ENABLED` aanzet.
+Teksten in `backend/app/legal/` (voorwaarden, privacy, verwerkersovereenkomst). Ze staan op
+/voorwaarden, /privacy en /verwerkersovereenkomst. Voordat je `SIGNUP_ENABLED` aanzet:
+
+1. Vul de `LEGAL_...` instellingen en `SUPPORT_EMAIL` in. /beheer laat zien wat nog ontbreekt.
+2. Laat de teksten nakijken door een jurist, vooral artikel 7 (aansprakelijkheid).
+
+**Akkoord.** Iedereen met een login moet akkoord gaan voordat de app werkt: bedrijven bij het
+aanmelden, teamleden na hun eerste login. Alleen jij als eigenaar van de app niet. De server
+weigert anders alles, behalve opzeggen, gegevens downloaden en account verwijderen. In de tabel
+`terms_acceptances` staat wie wanneer met welke versie akkoord ging, met een vingerafdruk van de
+precieze tekst. Verwijdert een klant zijn account, dan verdwijnt dit bewijs ook.
+
+**Tekst wijzigen.** Pas de tekst aan en verhoog `TERMS_VERSION` in `backend/app/services/terms.py`.
+Iedereen moet dan opnieuw akkoord gaan. Meld belangrijke wijzigingen 30 dagen van tevoren (artikel 11).
 
 ## Betaalde hosting
 

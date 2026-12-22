@@ -7,6 +7,7 @@ import { Compass, Crosshair, HelpCircle, LogOut, Menu, X } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NAV_ITEMS, SIMPLE_NAV } from "@/lib/navigation";
+import { LegalLinks, TermsGate } from "@/components/TermsGate";
 import { OnboardingTour, tourSeen } from "@/components/OnboardingTour";
 import { helpHref, preferredLang } from "@/lib/lang";
 
@@ -81,7 +82,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // New here? Start the guided tour once, after login (not while only the subscription page works).
   const user = status?.authenticated ? status.username : null;
-  const canTour = Boolean(user) && status?.has_access !== false;
+  // Must agree to the terms first; the subscription page stays reachable to cancel, export or delete.
+  const gated = Boolean(status?.needs_terms) && pathname !== "/abonnement";
+  const canTour = Boolean(user) && !status?.needs_terms && status?.has_access !== false;
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect -- reads browser storage once after login */
     setHelpLink(helpHref(preferredLang()));
@@ -102,6 +105,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (!status?.authenticated) {
     return <div className="flex min-h-screen items-center justify-center text-sm text-zinc-500">Loading…</div>;
   }
+
+  if (gated) return <TermsGate />;
 
   return (
     <div className="flex min-h-screen">
@@ -150,6 +155,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
+        <footer className="mx-auto w-full max-w-7xl space-y-1 px-4 pb-6 text-xs text-zinc-500 sm:px-6">
+          <p>LootTracker geeft informatie, geen advies. Prijzen, voorraad en winst kunnen afwijken: controleer ze zelf voordat je koopt.</p>
+          <p><LegalLinks /></p>
+        </footer>
       </div>
       {tourOpen && user && <OnboardingTour user={user} simple={simple} onClose={() => setTourOpen(false)} />}
     </div>

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, false
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.workspace import TenantScoped
@@ -28,6 +28,7 @@ class User(TenantScoped, TimestampMixin, Base):
 
     sessions: Mapped[list["UserSession"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     login_links: Mapped[list["LoginLink"]] = relationship(cascade="all, delete-orphan")
+    terms_acceptances: Mapped[list["TermsAcceptance"]] = relationship(cascade="all, delete-orphan")
 
 
 class UserSession(Base):
@@ -55,3 +56,19 @@ class LoginLink(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class TermsAcceptance(TenantScoped, Base):
+    """Proof that a person agreed to the terms: who, when, which version and exactly which text.
+    One row per person per version; rows are never changed."""
+
+    __tablename__ = "terms_acceptances"
+    __table_args__ = (UniqueConstraint("user_id", "version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    version: Mapped[str] = mapped_column(String(20), nullable=False)
+    text_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    # The person stated that they use the app for a business (asked from whoever owns the account).
+    business_use: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    accepted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

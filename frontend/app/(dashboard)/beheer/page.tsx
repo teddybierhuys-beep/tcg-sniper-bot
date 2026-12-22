@@ -9,6 +9,7 @@ type Customer = {
   id: number; name: string; owner: string | null; is_platform: boolean; plan: string; status: string; has_access: boolean;
   created_at: string; trial_ends_at: string | null; paid_until: string | null; users: number; purchases: number; sales: number;
   whatnot_connected: boolean; last_login_at: string | null; ai: { limit: number; used: number };
+  terms_version: string | null; terms_accepted_at: string | null;
 };
 
 function d(iso: string | null) {
@@ -17,7 +18,7 @@ function d(iso: string | null) {
 
 /** The app owner's overview of all businesses that use the app. Shows counts only, never their data. */
 export default function AdminPage() {
-  const { data, error, reload } = useApi<{ billing_enabled: boolean; workspaces: Customer[] }>("/api/admin/workspaces");
+  const { data, error, reload } = useApi<{ billing_enabled: boolean; legal_missing: string[]; terms_version: string; workspaces: Customer[] }>("/api/admin/workspaces");
   const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
 
   async function update(id: number, body: object, text: string) {
@@ -37,9 +38,11 @@ export default function AdminPage() {
       {error && <Alert>{error}</Alert>}
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       {data && !data.billing_enabled && <Alert kind="info">Betalen staat nog uit (geen MOLLIE_API_KEY): iedereen kan alles gebruiken.</Alert>}
+      {data && data.legal_missing.length > 0 && (
+        <Alert kind="info">Je gebruiksvoorwaarden zijn nog niet compleet. Vul nog in: {data.legal_missing.join(", ")}. Doe dit voordat je klanten toelaat.</Alert>)}
       {data && (
         <Table>
-          <thead><tr><th>Bedrijf</th><th>Abonnement</th><th>Sinds</th><th>Laatst ingelogd</th><th>Gebruik</th><th>Acties</th></tr></thead>
+          <thead><tr><th>Bedrijf</th><th>Abonnement</th><th>Sinds</th><th>Laatst ingelogd</th><th>Voorwaarden</th><th>Gebruik</th><th>Acties</th></tr></thead>
           <tbody>{data.workspaces.map((w) => (
             <tr key={w.id}>
               <td><div className="font-medium">{w.name} {w.is_platform && <Badge tone="blue">jij</Badge>}</div>
@@ -50,6 +53,9 @@ export default function AdminPage() {
                 </div></td>
               <td>{d(w.created_at)}</td>
               <td>{d(w.last_login_at)}</td>
+              <td className="text-xs">{w.is_platform ? "—" : w.terms_accepted_at
+                ? <>Akkoord op {d(w.terms_accepted_at)}<div className="text-zinc-500">versie {w.terms_version}{w.terms_version !== data.terms_version && " (oud)"}</div></>
+                : <Badge tone="amber">nog niet akkoord</Badge>}</td>
               <td className="text-xs">{w.users} login(s) · {w.purchases} inkopen · {w.sales} verkopen{w.whatnot_connected && " · Whatnot"}
                 <div>AI: {w.ai.limit < 0 ? `${w.ai.used} (onbeperkt)` : `${w.ai.used}/${w.ai.limit}`}</div></td>
               <td>{!w.is_platform && (

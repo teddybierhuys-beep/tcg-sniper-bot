@@ -88,6 +88,11 @@ class Settings(BaseSettings):
     resend_api_key: str = ""
     mail_from: str = ""            # e.g. "TCG Sniper <noreply@jouwdomein.nl>"
     support_email: str = ""        # shown to customers as contact address
+    # Who offers the app: filled in on the terms, privacy statement and data processing agreement.
+    legal_name: str = ""           # official (trade) name as registered with the KvK
+    legal_kvk: str = ""            # KvK number
+    legal_address: str = ""        # street, number, postal code and town
+    legal_city: str = ""           # town whose court handles disputes, e.g. "Utrecht"
 
     # Render sets this automatically to the service's public https:// address.
     render_external_url: str = ""

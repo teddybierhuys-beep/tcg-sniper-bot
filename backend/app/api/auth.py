@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import _as_aware, get_current_user, user_from_cookie
@@ -15,10 +16,10 @@ from app.database.session import get_db
 from app.database.tenancy import scoped
 from app.models import LoginLink, User, UserSession, Workspace
 from app.schemas.auth import (
-    AuthStatus, ChangePasswordRequest, Credentials, ForgotPasswordRequest, LoginRequest, OwnerResetRequest,
+    AcceptTermsRequest, AuthStatus, ChangePasswordRequest, Credentials, ForgotPasswordRequest, LoginRequest, OwnerResetRequest,
     SignupRequest, UseLinkRequest,
 )
-from app.services import mail, plans, waitlist
+from app.services import mail, plans, terms, waitlist
 from app.services.billing import has_access
 from app.services.platforms import ensure_platforms
 
@@ -75,7 +76,27 @@ def auth_status(request: Request, db: Session = Depends(get_db)) -> AuthStatus:
     return AuthStatus(setup_required=setup_required, authenticated=True, username=user.username,
                       is_owner=user.is_owner, simple_mode=user.simple_mode, workspace_name=user.workspace.name,
                       is_platform_admin=user.workspace.is_platform, has_access=has_access(user.workspace),
-                      signup_enabled=signup)
+                      signup_enabled=signup, needs_terms=terms.must_accept(db, user),
+                      terms_version=terms.TERMS_VERSION)
+
+
+@router.post("/accept-terms")
+@limiter.limit("10/minute")
+def accept_terms(request: Request, body: AcceptTermsRequest, user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)) -> dict:
+    """Someone with a login agrees to the current terms (team members, and everyone after a change)."""
+    if not body.accept:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Vink aan dat je akkoord gaat om verder te gaan.")
+    if body.version != terms.TERMS_VERSION:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "De voorwaarden zijn net aangepast. Vernieuw de pagina en lees de nieuwe versie.")
+    if terms.must_accept(db, user):
+        terms.record(db, user, business_use=user.is_owner)
+        try:
+            db.commit()
+        except IntegrityError:   # double click: the other request already saved it
+            db.rollback()
+    return {"ok": True}
 
 
 def trial_days_for_new(db: Session) -> int:
@@ -100,8 +121,7 @@ def _new_workspace(db: Session, name: str, *, platform: bool = False) -> Workspa
     founder, discount = (False, 0) if platform else plans.founder_terms(customers)
     ws = Workspace(name=name, is_platform=platform, plan="free" if platform else "trial", founder=founder,
                    discount_pct=discount,
-                   trial_ends_at=None if platform else now + timedelta(days=trial_days_for_new(db)),
-                   terms_accepted_at=None if platform else now)
+                   trial_ends_at=None if platform else now + timedelta(days=trial_days_for_new(db)))
     db.add(ws)
     db.flush()
     with scoped(db, ws.id):
@@ -135,6 +155,9 @@ def signup(request: Request, body: SignupRequest, response: Response, db: Sessio
     if not body.accept_terms:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "Ga akkoord met de voorwaarden en de privacyverklaring om verder te gaan.")
+    if not body.business_use:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            "LootTracker is alleen voor ondernemers. Bevestig dat je de app voor je bedrijf gebruikt.")
     email = body.email.strip().lower()
     if db.scalar(select(User.id).where(or_(func.lower(User.email) == email, func.lower(User.username) == email))):
         raise HTTPException(status.HTTP_409_CONFLICT,
@@ -144,6 +167,8 @@ def signup(request: Request, body: SignupRequest, response: Response, db: Sessio
     user = User(username=username, email=email, password_hash=hash_password(body.password), is_owner=True,
                 simple_mode=True, workspace_id=ws.id)
     db.add(user)
+    db.flush()
+    terms.record(db, user, business_use=True)
     waitlist.apply_rewards(db, ws, email)   # free months earned by bringing in others on the waiting list
     db.commit()
     log.info("New business signed up (workspace %s)", ws.id)

@@ -16,7 +16,7 @@ from app.core.rate_limit import limiter
 from app.database.base import Base
 from app.database.session import get_db
 from app.models import ProductWatchlist, TenantScoped, User, Workspace
-from app.services import billing
+from app.services import billing, terms
 
 router = APIRouter(prefix="/api", tags=["billing"])
 log = logging.getLogger(__name__)
@@ -49,6 +49,8 @@ def checkout(request: Request, body: CheckoutIn, user: User = Depends(_owner), d
         raise HTTPException(status.HTTP_409_CONFLICT, "Betalen staat nog niet aan.")
     if user.workspace.is_platform or user.workspace.plan == "free":
         raise HTTPException(status.HTTP_409_CONFLICT, "Dit account hoeft niet te betalen.")
+    if terms.must_accept(db, user):
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Ga eerst akkoord met de gebruiksvoorwaarden.")
     try:
         url = billing.start_checkout(user.workspace, body.plan, user.email, currency=body.currency,
                                      interval=body.interval)

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Crosshair } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { Alert, Button, Checkbox, Input } from "@/components/ui";
+import { LegalLinks } from "@/components/TermsGate";
 import { api } from "@/lib/api";
 
 /** A new business creates its own account and starts a free trial. */
@@ -17,6 +18,7 @@ export default function SignupPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [terms, setTerms] = useState(false);
+  const [entrepreneur, setEntrepreneur] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [offer, setOffer] = useState<{ trial_days: number; offer_places_left: number } | null>(null);
@@ -40,7 +42,7 @@ export default function SignupPage() {
     try {
       await api("/api/auth/signup", {
         method: "POST",
-        body: JSON.stringify({ business_name: business, email, password, accept_terms: terms }),
+        body: JSON.stringify({ business_name: business, email, password, accept_terms: terms, business_use: entrepreneur }),
       });
       await refresh();
     } catch (err) {
@@ -74,15 +76,14 @@ export default function SignupPage() {
             <Input label="Wachtwoord (minstens 10 tekens)" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
               autoComplete="new-password" minLength={10} required />
             <Input label="Herhaal wachtwoord" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
+            <Checkbox checked={entrepreneur} onChange={(e) => setEntrepreneur(e.target.checked)}
+              label="Ik ben ondernemer en gebruik LootTracker voor mijn bedrijf." />
             <Checkbox checked={terms} onChange={(e) => setTerms(e.target.checked)}
-              label="Ik ga akkoord met de voorwaarden, de privacyverklaring en de verwerkersovereenkomst." />
-            <p className="-mt-2 pl-6 text-xs">
-              <Link href="/voorwaarden" target="_blank" className="text-blue-600 hover:underline dark:text-blue-400">Voorwaarden</Link> ·{" "}
-              <Link href="/privacy" target="_blank" className="text-blue-600 hover:underline dark:text-blue-400">Privacy</Link> ·{" "}
-              <Link href="/verwerkersovereenkomst" target="_blank" className="text-blue-600 hover:underline dark:text-blue-400">Verwerkersovereenkomst</Link>
-            </p>
+              label="Ik ga akkoord met de gebruiksvoorwaarden en de verwerkersovereenkomst, en heb de privacyverklaring gelezen."
+              hint="De app geeft informatie, geen advies. Onze aansprakelijkheid is beperkt (artikel 7)." />
+            <p className="-mt-2 pl-6 text-xs"><LegalLinks /></p>
             {error && <Alert>{error}</Alert>}
-            <Button type="submit" disabled={busy || !terms} className="w-full">{busy ? "Even wachten…" : "Start gratis"}</Button>
+            <Button type="submit" disabled={busy || !terms || !entrepreneur} className="w-full">{busy ? "Even wachten…" : "Start gratis"}</Button>
             <p className="text-center text-sm">Al een account? <Link href="/login" className="text-blue-600 hover:underline dark:text-blue-400">Inloggen</Link></p>
           </>
         )}
