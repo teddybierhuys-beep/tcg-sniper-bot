@@ -4,6 +4,7 @@ import { TelegramCard } from "@/components/intel/TelegramCard";
 import { TwoStepCard } from "@/components/security/TwoStepCard";
 
 import { useEffect, useState } from "react";
+import { useAuth } from "@/components/AuthProvider";
 import { Alert, Button, Card, Input } from "@/components/ui";
 import { setTheme, useTheme } from "@/components/ThemeToggle";
 import { api, centsToEuros, eurosToCents } from "@/lib/api";
@@ -13,6 +14,7 @@ type Settings = AppSettings;
 
 export default function SettingsPage() {
   const theme = useTheme();
+  const admin = Boolean(useAuth().status?.is_platform_admin);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const [pw, setPw] = useState({ current: "", next: "" });
@@ -91,7 +93,7 @@ export default function SettingsPage() {
 
       <TelegramCard />
 
-      <Card title="Demo data" subtitle="Fictional example data so you can explore the dashboard. Always labelled DEMO; never mixed into real calculations.">
+      {admin && <Card title="Demo data" subtitle="Fictional example data so you can explore the dashboard. Always labelled DEMO; never mixed into real calculations.">
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" disabled={busy}
             onClick={() => void run(async () => { await api("/api/demo/seed", { method: "POST" }); return "Demo data loaded. Open Overview to see it."; })}>
@@ -105,7 +107,7 @@ export default function SettingsPage() {
             Remove all demo data
           </Button>
         </div>
-      </Card>
+      </Card>}
     </div>
   );
 }

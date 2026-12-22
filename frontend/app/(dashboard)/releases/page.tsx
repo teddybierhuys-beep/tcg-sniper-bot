@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { BellRing, CalendarDays, ChevronLeft, ChevronRight, List, Pause, Play, Settings2, Zap } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
 import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, PageHeader, Textarea } from "@/components/ui";
 import { api, centsToEuros, eurosToCents, formatDate, formatDateTime, isoToLocalInput, localInputToIso } from "@/lib/api";
@@ -68,6 +69,7 @@ function MoneyCell({ cents, onSave, label }: { cents: number | null; onSave: (v:
 function ReleaseCard({ r, reload }: { r: Release; reload: () => void }) {
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const admin = Boolean(useAuth().status?.is_platform_admin);
   const status = r.schedule?.status ?? "planned";
   const selected = r.products.filter((p) => p.monitor_on_release).length;
 
@@ -128,7 +130,8 @@ function ReleaseCard({ r, reload }: { r: Release; reload: () => void }) {
               {r.products.map((p) => (
                 <tr key={p.id} className="border-t border-zinc-100 dark:border-zinc-800">
                   <td><input type="checkbox" className="h-4 w-4 accent-blue-600" aria-label={`Watch ${p.name} at release`}
-                    checked={p.monitor_on_release} onChange={() => void patch(p.id, { monitor_on_release: !p.monitor_on_release })} /></td>
+                    disabled={!admin && !p.own} title={!admin && !p.own ? "Chosen by the app owner: this product is shared by all businesses" : undefined}
+                    checked={p.monitor_on_release} onChange={() => void patch(p.id, { monitor_on_release: !p.monitor_on_release }).catch(() => {})} /></td>
                   <td>
                     <div>{p.name}</div>
                     <div className="text-xs text-zinc-500">{[p.category, p.language, p.variant].filter(Boolean).join(" · ")}</div>

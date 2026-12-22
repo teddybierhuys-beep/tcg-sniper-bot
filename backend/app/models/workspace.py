@@ -64,3 +64,8 @@ class SharedOrOwn:
     @declared_attr
     def workspace_id(cls) -> Mapped[int | None]:
         return mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True, nullable=True)
+
+    @property
+    def own(self) -> bool:
+        """Added by one business, and only visible to that business."""
+        return self.workspace_id is not None

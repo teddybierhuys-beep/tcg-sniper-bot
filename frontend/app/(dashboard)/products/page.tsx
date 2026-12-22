@@ -9,7 +9,8 @@ import { Identifiers } from "@/components/products/Identifiers";
 import { Alert, Badge, Button, DemoBadge, EmptyState, Input, PageHeader, Select, Table } from "@/components/ui";
 import { api, formatMoney } from "@/lib/api";
 import { LANGUAGES, type Category, type PokemonSet, type Product, type Shop } from "@/lib/types";
-import { useApi } from "@/lib/useApi";
+import { useAuth } from "@/components/AuthProvider";
+import { useApi, useSettled } from "@/lib/useApi";
 
 type Tab = "details" | "shops" | "identifiers";
 
@@ -45,7 +46,9 @@ function CategoryManager({ categories, onChange }: { categories: Category[]; onC
 }
 
 export default function ProductsPage() {
+  const admin = Boolean(useAuth().status?.is_platform_admin);
   const [q, setQ] = useState("");
+  const search = useSettled(q.trim());
   const [setFilter, setSetFilter] = useState("");
   const [catFilter, setCatFilter] = useState("");
   const [langFilter, setLangFilter] = useState("");
@@ -53,13 +56,13 @@ export default function ProductsPage() {
 
   const query = useMemo(() => {
     const p = new URLSearchParams();
-    if (q.trim()) p.set("q", q.trim());
+    if (search) p.set("q", search);
     if (setFilter) p.set("set_id", setFilter);
     if (catFilter) p.set("category_id", catFilter);
     if (langFilter) p.set("language", langFilter);
     if (monFilter) p.set("monitored", monFilter);
     return `/api/products?${p.toString()}`;
-  }, [q, setFilter, catFilter, langFilter, monFilter]);
+  }, [search, setFilter, catFilter, langFilter, monFilter]);
 
   const { data: products, error, reload } = useApi<Product[]>(query);
   const { data: sets } = useApi<PokemonSet[]>("/api/sets");
@@ -97,7 +100,7 @@ export default function ProductsPage() {
         title="Product Manager"
         description="The exact products you care about. Each language and variant is a separate product, and the EAN is the most reliable way to identify one."
         actions={<>
-          <Button variant="secondary" onClick={() => setShowTypes(true)} className="flex items-center gap-1.5"><Settings2 size={15} /> Product types</Button>
+          {admin && <Button variant="secondary" onClick={() => setShowTypes(true)} className="flex items-center gap-1.5"><Settings2 size={15} /> Product types</Button>}
           <Button onClick={() => { setOpenId("new"); setTab("details"); }} className="flex items-center gap-1.5" disabled={!ready}><Plus size={15} /> New product</Button>
         </>}
       />
@@ -135,7 +138,7 @@ export default function ProductsPage() {
             {products.map((p) => (
               <tr key={p.id} className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40" onClick={() => { setOpenId(p.id); setTab("details"); }}>
                 <td>
-                  <div className="flex items-center gap-1.5 font-medium">{p.is_demo && <DemoBadge />}{p.name}</div>
+                  <div className="flex items-center gap-1.5 font-medium">{p.is_demo && <DemoBadge />}{p.name}{p.own && <Badge title="Added by you. Other businesses can’t see it.">own</Badge>}</div>
                   {p.variant && <div className="text-xs text-zinc-500">{p.variant}</div>}
                 </td>
                 <td className="text-xs">{p.set_code ?? "—"}</td>
@@ -146,14 +149,14 @@ export default function ProductsPage() {
                 <td>{p.priority}</td>
                 <td>{p.watchlists.length}</td>
                 <td onClick={(e) => e.stopPropagation()}>
-                  <button onClick={() => void toggleMonitored(p)} aria-pressed={p.is_monitored}
+                  {p.editable ? <button onClick={() => void toggleMonitored(p)} aria-pressed={p.is_monitored}
                     className={`relative h-5 w-9 rounded-full transition ${p.is_monitored ? "bg-blue-600" : "bg-zinc-300 dark:bg-zinc-700"}`}
                     aria-label={`Monitor ${p.name}`}>
                     <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${p.is_monitored ? "left-4" : "left-0.5"}`} />
-                  </button>
+                  </button> : <Badge tone={p.watchlists.some((w) => w.is_active) ? "green" : "gray"}>{p.watchlists.some((w) => w.is_active) ? "following" : "not followed"}</Badge>}
                 </td>
                 <td onClick={(e) => e.stopPropagation()}>
-                  <button onClick={() => void remove(p)} className="p-1 text-zinc-500 hover:text-red-600" aria-label={`Delete ${p.name}`}><Trash2 size={15} /></button>
+                  {p.editable && <button onClick={() => void remove(p)} className="p-1 text-zinc-500 hover:text-red-600" aria-label={`Delete ${p.name}`}><Trash2 size={15} /></button>}
                 </td>
               </tr>
             ))}

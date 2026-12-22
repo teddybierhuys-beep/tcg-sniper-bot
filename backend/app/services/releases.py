@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database.tenancy import scoped
+from app.database.tenancy import current_workspace, is_platform, scoped
 from app.models import PokemonSet, Product, ProductWatchlist, ReleaseSchedule, ScheduleStatus
 
 log = logging.getLogger(__name__)
@@ -38,8 +38,11 @@ def _set_monitoring(db: Session, set_id: int, on: bool) -> int:
     with scoped(db, None):
         still_watched = set(db.scalars(select(ProductWatchlist.product_id).where(
             ProductWatchlist.product_id.in_(ids), ProductWatchlist.is_active)).all())
+    wid = current_workspace(db)
+    customer = wid is not None and not is_platform(db, wid)
     for p in products:
-        p.is_monitored = on or p.id in still_watched
+        if on or not (customer and p.workspace_id is None):   # a customer never switches a shared product off
+            p.is_monitored = on or p.id in still_watched
     return len(products)
 
 

@@ -304,7 +304,7 @@ export default function SimplePage() {
         </Alert>
       )}
 
-      {it && !it.ready && <IntertoysSetup state={it} onDone={() => void reload()} />}
+      {it && !it.ready && status?.is_platform_admin && <IntertoysSetup state={it} onDone={() => void reload()} />}
 
       <Card title="Nu op voorraad" subtitle="Snel zijn: tik op de knop en koop zelf. Houd je aan het maximum per klant van de winkel."
         action={<Zap size={18} className="text-green-600" aria-hidden />}>

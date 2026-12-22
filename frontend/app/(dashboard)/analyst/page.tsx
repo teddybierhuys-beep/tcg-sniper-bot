@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Bot, Send } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
 import { Alert, Badge, Button, Card, PageHeader, Textarea } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -25,6 +26,7 @@ function countOf(brief: Brief, key: string): number {
 }
 
 export default function AnalystPage() {
+  const admin = Boolean(useAuth().status?.is_platform_admin);
   const { data, error } = useApi<Status>("/api/analyst");
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,7 +56,7 @@ export default function AnalystPage() {
         </div>
       )}
       {data && !data.configured && (
-        <Alert kind="info">The AI Analyst is optional. To switch it on, put an Anthropic API key in <code>backend/.env</code> as <code>ANTHROPIC_API_KEY=…</code> and restart the backend. Each question costs a small amount of API usage. Everything else in the app works without it.</Alert>
+        <Alert kind="info">{!admin ? "The AI Analyst is not available yet. Everything else in the app works without it." : <>The AI Analyst is optional. To switch it on, put an Anthropic API key in <code>backend/.env</code> as <code>ANTHROPIC_API_KEY=…</code> and restart the backend. Each question costs a small amount of API usage. Everything else in the app works without it.</>}</Alert>
       )}
       <Card>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (question.trim()) void ask(question.trim()); }}>

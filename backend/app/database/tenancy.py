@@ -63,7 +63,7 @@ def _add_workspace_filter(state: ORMExecuteState) -> None:
                                  include_aliases=True, propagate_to_loaders=True))
 
 
-def _is_platform(session: Session, workspace_id: int) -> bool:
+def is_platform(session: Session, workspace_id: int) -> bool:
     known = session.info.setdefault("platform_workspaces", {})
     if workspace_id not in known:
         t = Workspace.__table__
@@ -77,7 +77,7 @@ def _stamp_workspace(session: Session, _ctx, _instances) -> None:
     wid = session.info.get(KEY)
     for obj in session.new:
         if isinstance(obj, SharedOrOwn) and wid is not None:
-            if obj.workspace_id is None and not _is_platform(session, wid):
+            if obj.workspace_id is None and not is_platform(session, wid):
                 obj.workspace_id = wid
             elif obj.workspace_id not in (None, wid):
                 raise TenancyError(f"{type(obj).__name__} belongs to another workspace")

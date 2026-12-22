@@ -150,6 +150,7 @@ class IdentifierOut(BaseModel):
     value: str
     shop_id: int | None
     verified: bool
+    own: bool = False
 
 
 class WatchlistIn(BaseModel):

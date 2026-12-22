@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.ebay_browse import EbayBrowseClient, EbayNotConfigured, ebay_configured
-from app.api.common import get_or_404, require_edit
+from app.api.common import get_or_404, may_edit, require_edit
 from app.api.deps import get_current_user
 from app.core.rate_limit import limiter
 from app.database.session import get_db
@@ -45,11 +45,11 @@ class ConfidenceIn(BaseModel):
     match_confidence: MatchConfidence
 
 
-def _obs_out(r: MarketSale) -> dict:
+def _obs_out(r: MarketSale, user: User) -> dict:
     return {"id": r.id, "source": r.source, "kind": r.kind.value, "price_cents": r.price_cents,
             "shipping_cents": r.shipping_cents, "currency": r.currency, "condition": r.condition, "country": r.country,
             "url": r.url, "title": r.title, "match_confidence": r.match_confidence.value,
-            "observed_at": _iso(r.observed_at), "notes": r.notes, "is_demo": r.is_demo}
+            "observed_at": _iso(r.observed_at), "notes": r.notes, "is_demo": r.is_demo, "editable": may_edit(user, r)}
 
 
 # ---------- market intelligence ----------
@@ -71,17 +71,19 @@ def market_list(db: Session = Depends(get_db), days: int = Query(default=30, ge=
 
 
 @router.get("/market/{product_id}")
-def market_detail(product_id: int, db: Session = Depends(get_db), days: int = Query(default=30, ge=1, le=3650)) -> dict:
+def market_detail(product_id: int, db: Session = Depends(get_db), days: int = Query(default=30, ge=1, le=3650),
+                  user: User = Depends(get_current_user)) -> dict:
     p = get_or_404(db, Product, product_id, "Product")
     since = datetime.now(timezone.utc) - timedelta(days=days)
     rows = db.scalars(select(MarketSale).where(MarketSale.product_id == p.id, MarketSale.observed_at >= since)
                       .order_by(MarketSale.observed_at.desc()).limit(300)).all()
     return {"product_id": p.id, "product": p.name, "language": p.language, **market_overview(db, p.id, days),
-            "observations": [_obs_out(r) for r in rows]}
+            "observations": [_obs_out(r, user) for r in rows]}
 
 
 @router.post("/market/{product_id}/observations", status_code=201)
-def add_observation(product_id: int, body: ObservationIn, db: Session = Depends(get_db)) -> dict:
+def add_observation(product_id: int, body: ObservationIn, db: Session = Depends(get_db),
+                    user: User = Depends(get_current_user)) -> dict:
     get_or_404(db, Product, product_id, "Product")
     data = body.model_dump()
     data["url"] = str(body.url) if body.url else None
@@ -91,7 +93,7 @@ def add_observation(product_id: int, body: ObservationIn, db: Session = Depends(
     row = MarketSale(product_id=product_id, match_confidence=MatchConfidence.verified, **data)
     db.add(row)
     db.commit()
-    return _obs_out(row)
+    return _obs_out(row, user)
 
 
 @router.patch("/market/observations/{obs_id}")
@@ -101,7 +103,7 @@ def set_confidence(obs_id: int, body: ConfidenceIn, db: Session = Depends(get_db
     require_edit(user, row)
     row.match_confidence = body.match_confidence
     db.commit()
-    return _obs_out(row)
+    return _obs_out(row, user)
 
 
 @router.delete("/market/observations/{obs_id}", status_code=204)

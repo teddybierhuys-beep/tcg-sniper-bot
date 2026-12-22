@@ -37,6 +37,7 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
     setF({ ...f, [k]: e.target.value });
 
   async function checkDuplicates() {
+    setError(null);
     const chosenSet = sets.find((s) => s.id === Number(f.set_id));
     const r = await api<MatchResult[]>("/api/products/match", {
       method: "POST",
@@ -75,9 +76,13 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
     }
   }
 
+  // A product that everyone shares: a customer sets their own targets and notes, the rest is fixed.
+  const fixed = product !== undefined && !product.editable;
+
   return (
     <form onSubmit={submit} className="space-y-4">
-      <fieldset className="space-y-3">
+      {fixed && <Alert kind="info">This product is shared by all businesses, so its name, set and EAN are fixed. Your target prices, quantities and notes below are only visible to you.</Alert>}
+      <fieldset disabled={fixed} className="space-y-3 disabled:opacity-60">
         <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Product</legend>
         <Input label="Product name" value={f.name} onChange={set("name")} required placeholder="e.g. Prismatic Evolutions Elite Trainer Box" />
         <div className="grid gap-3 sm:grid-cols-3">
@@ -100,7 +105,7 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
         </div>
       </fieldset>
 
-      <fieldset className="space-y-3">
+      <fieldset disabled={fixed} className="space-y-3 disabled:opacity-60">
         <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Identification</legend>
         <div className="grid gap-3 sm:grid-cols-2">
           <Input label="EAN / GTIN" value={f.ean} onChange={set("ean")} inputMode="numeric" placeholder="13-digit barcode" />
@@ -138,21 +143,21 @@ export function ProductForm({ product, sets, categories, onSaved, onCancel }: {
         <div className="grid gap-3 sm:grid-cols-3">
           <Input label="Desired quantity" type="number" min={0} value={f.desired_quantity} onChange={set("desired_quantity")} />
           <Input label="Maximum quantity" type="number" min={0} value={f.max_quantity} onChange={set("max_quantity")} />
-          <Select label="Priority" value={f.priority} onChange={set("priority")}>
+          <Select label="Priority" disabled={fixed} value={f.priority} onChange={set("priority")}>
             <option value="1">1 · Highest</option><option value="2">2 · High</option><option value="3">3 · Normal</option>
             <option value="4">4 · Low</option><option value="5">5 · Lowest</option>
           </Select>
         </div>
-        <p className="text-xs text-zinc-500">Expected resale is your own estimate for now. Verified market prices arrive in Phase 4.</p>
+        <p className="text-xs text-zinc-500">Expected resale is your own estimate. Prices from real sales are on the Market Intelligence page.</p>
       </fieldset>
 
-      <fieldset className="space-y-2">
+      {!fixed && <fieldset className="space-y-2">
         <legend className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Monitoring</legend>
         <Checkbox label="Monitor this product now" checked={f.is_monitored} onChange={(e) => setF({ ...f, is_monitored: e.target.checked })} />
         <Checkbox label="Start monitoring automatically at the set's release schedule"
           hint="Used by the Release Planner: switched on one day before release (or at the start time you set)."
           checked={f.monitor_on_release} onChange={(e) => setF({ ...f, monitor_on_release: e.target.checked })} />
-      </fieldset>
+      </fieldset>}
 
       <Textarea label="Notes" value={f.notes} onChange={set("notes")} />
       {error && <Alert>{error}</Alert>}

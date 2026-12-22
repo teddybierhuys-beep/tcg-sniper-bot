@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Bell, Boxes, CalendarDays, CircleCheck, Package, Radar, RefreshCw, ShoppingCart, Store, TrendingUp, Wallet,
 } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
 import { Alert, Button, Card, DemoBadge, EmptyState, StatTile } from "@/components/ui";
 import { PriceChart, ScanChart, StockChart } from "@/components/charts";
 import { api, formatDateTime, formatMoney, timeAgo } from "@/lib/api";
@@ -29,6 +30,7 @@ type Overview = {
 };
 
 export default function OverviewPage() {
+  const admin = Boolean(useAuth().status?.is_platform_admin);
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,8 +76,8 @@ export default function OverviewPage() {
       )}
       {isEmpty && (
         <Alert kind="info">
-          Nothing is being monitored yet. Sets, products and shops are added from Phase 2 on. To explore the dashboard
-          now, load demo data from <Link className="underline" href="/settings">Settings</Link>.
+          Nothing is being monitored yet. Choose a product in the <Link className="underline" href="/products">Product Manager</Link> and
+          link a shop to it. {admin && <>To look around first, load demo data from <Link className="underline" href="/settings">Settings</Link>.</>}
         </Alert>
       )}
 
