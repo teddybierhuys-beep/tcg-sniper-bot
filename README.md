@@ -12,6 +12,9 @@ or pays on its own: every order is confirmed by you.
 
 ## What works today
 
+The app itself is in Dutch. The list of improvements from December 2026 is in
+[`docs/verbeterpunten.md`](docs/verbeterpunten.md).
+
 - **Login** – a single private account, created the first time you open the app.
   Passwords are hashed (bcrypt); login attempts are rate-limited (5 per minute).
 - **Overview dashboard** – every number comes from the database. Modules that are not

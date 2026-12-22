@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, LOGGED_OUT } from "@/lib/api";
+import { forgetSaved } from "@/lib/list";
 
 export type AuthStatus = {
   setup_required: boolean; authenticated: boolean; username: string | null; is_owner?: boolean; simple_mode?: boolean;
@@ -27,7 +28,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await api<AuthStatus>("/api/auth/status"));
+      const now = await api<AuthStatus>("/api/auth/status");
+      if (now.authenticated && now.username) forgetSaved(now.username);
+      setStatus(now);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Geen verbinding met de server");
@@ -36,6 +39,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await api("/api/auth/logout", { method: "POST" });
+    forgetSaved(null);
     await refresh();
   }, [refresh]);
 

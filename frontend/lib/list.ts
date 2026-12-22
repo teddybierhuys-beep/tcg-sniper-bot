@@ -3,10 +3,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { parseTime } from "@/lib/api";
 
+const KEEP = "lt-keep:";
+const KEEP_OWNER = "lt-keep-owner";
+
+/** Filters, drafts and answers belong to one login. Someone else on the same computer never sees them. */
+export function forgetSaved(nextUser: string | null) {
+  try {
+    if (nextUser && sessionStorage.getItem(KEEP_OWNER) === nextUser) return;
+    Object.keys(sessionStorage).filter((k) => k.startsWith(KEEP) || k === "lt-last-show" || k === KEEP_OWNER).forEach((k) => sessionStorage.removeItem(k));
+    if (nextUser) sessionStorage.setItem(KEEP_OWNER, nextUser);
+  } catch { /* private mode */ }
+}
+
 /** Like useState, but the choice (a filter, a tab) is still there when you come back to the page.
  *  Kept per browser tab, so it is gone after closing it. */
 export function useSaved<T>(key: string, initial: T): [T, (value: T) => void] {
-  const name = `lt-keep:${key}`;
+  const name = `${KEEP}${key}`;
   const [value, setValue] = useState<T>(() => {
     try {
       const raw = sessionStorage.getItem(name);
