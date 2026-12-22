@@ -1,10 +1,14 @@
 """Workspaces: one per business (customer). Every piece of business data belongs to exactly one.
 
-Shared between all workspaces (one copy for everyone): the catalogue (sets, products, categories,
-identifiers), shops and their scan results (stock, prices, scanner log, discovered pages) and market
-prices. Everything a business enters or connects itself (purchases, stock, sales, deals, budget,
-watch lists, alerts, settings, Whatnot, team logins) carries a workspace_id and is only visible
-inside that workspace (see app/database/tenancy.py).
+Three kinds of tables (see app/database/tenancy.py):
+- TenantScoped: everything a business enters or connects itself (purchases, stock, sales, deals,
+  budget, watch lists, target prices, alerts, settings, Whatnot, team logins). Only visible inside
+  that workspace.
+- SharedOrOwn: the catalogue (sets, products, identifiers) and observations (stock, prices, market
+  prices, scanner log). Rows without a workspace are shared with everyone: made by the app owner or
+  by the scanner. Rows a customer adds carry their workspace_id and are only visible to them, so one
+  customer can never see, or spoil, what another customer sees.
+- The rest (shops, categories, discovered pages) is shared and only changed by the app owner.
 """
 from datetime import datetime
 
@@ -31,6 +35,8 @@ class Workspace(TimestampMixin, Base):
     paid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     billing_customer_id: Mapped[str | None] = mapped_column(String(64))
     billing_subscription_id: Mapped[str | None] = mapped_column(String(64))
+    # The "first" payment that started the current plan: handled once, however often Mollie reports it.
+    billing_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # AI Analyst use this month ("2026-12") and how many questions were asked in it.
     ai_month: Mapped[str | None] = mapped_column(String(7))
     ai_questions_used: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
@@ -50,3 +56,11 @@ class TenantScoped:
     @declared_attr
     def workspace_id(cls) -> Mapped[int]:
         return mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True, nullable=False)
+
+
+class SharedOrOwn:
+    """Mixin for tables with shared rows (workspace_id NULL) and rows that belong to one workspace."""
+
+    @declared_attr
+    def workspace_id(cls) -> Mapped[int | None]:
+        return mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True, nullable=True)

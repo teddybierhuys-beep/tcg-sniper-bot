@@ -58,7 +58,7 @@ def stats(db: Session = Depends(get_db)):
 
 
 @router.post("", status_code=201)
-@limiter.limit("5/minute")
+@limiter.limit("5/minute;20/hour")
 def join(request: Request, body: JoinIn, db: Session = Depends(get_db)):
     if not body.consent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "consent")

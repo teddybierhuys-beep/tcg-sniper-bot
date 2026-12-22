@@ -123,14 +123,22 @@ def test_first_scan_in_stock_is_new_listing(db, setup, http, fake):
 
 
 # ---------- safety ----------
-def test_robots_disallow_stops_scan(db, setup, http, fake):
+def test_robots_disallowed_page_is_never_requested(db, setup, http, fake):
     shop, _, _ = setup
     fake.robots = "User-agent: *\nDisallow: /p/\n"
     fake.pages["/p/etb"] = (200, page())
     s = scan_shop(db, shop, http)
-    assert s.blocked and shop.connection_status == ConnectionStatus.error
+    assert (s.succeeded, s.failed) == (0, 1)
     assert "/p/etb" not in fake.requests
     assert "robots.txt" in shop.last_error
+
+
+def test_robots_disallowing_the_whole_shop_stops_it(db, setup, http, fake):
+    shop, _, _ = setup
+    fake.robots = "User-agent: *\nDisallow: /\n"
+    s = scan_shop(db, shop, http)
+    assert s.blocked and shop.connection_status == ConnectionStatus.error
+    assert fake.requests == ["/robots.txt"]
 
 
 @pytest.mark.parametrize("status,body", [(429, "slow down"), (403, "denied"), (200, "<div class='g-recaptcha'>captcha</div>")])

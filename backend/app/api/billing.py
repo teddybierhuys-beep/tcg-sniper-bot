@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.database.base import Base
 from app.database.session import get_db
-from app.models import ProductWatchlist, TenantScoped, User, Workspace
+from app.models import ProductWatchlist, SharedOrOwn, TenantScoped, User, Workspace
 from app.services import billing, terms
 
 router = APIRouter(prefix="/api", tags=["billing"])
@@ -79,7 +79,7 @@ async def webhook(request: Request, db: Session = Depends(get_db)):
         return Response(status_code=200)
     raw = (await request.body()).decode("utf-8", "replace")
     pid = (parse_qs(raw).get("id") or [""])[0]
-    if not pid.startswith("tr_"):
+    if not re.fullmatch(r"tr_[A-Za-z0-9]{1,60}", pid):   # it becomes part of an address at Mollie
         return Response(status_code=200)
     try:
         result = await run_in_threadpool(billing.handle_payment, db, pid)
@@ -113,8 +113,9 @@ def export(request: Request, user: User = Depends(_owner), db: Session = Depends
     data = {"exported_at": datetime.now(timezone.utc).isoformat(), "workspace": _row(user.workspace), "tables": {}}
     for mapper in Base.registry.mappers:
         cls = mapper.class_
-        if issubclass(cls, TenantScoped):
-            data["tables"][cls.__tablename__] = [_row(o) for o in db.scalars(select(cls)).all()]
+        if issubclass(cls, (TenantScoped, SharedOrOwn)):
+            data["tables"][cls.__tablename__] = [
+                _row(o) for o in db.scalars(select(cls).where(cls.workspace_id == user.workspace_id)).all()]
     return data
 
 

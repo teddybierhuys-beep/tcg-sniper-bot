@@ -1,9 +1,10 @@
-"""Security middleware: response headers and cross-site request protection."""
+"""Security middleware: response headers, cross-site request protection and a size limit."""
 from urllib.parse import urlsplit
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 # Server-to-server calls that never use the login cookie and verify themselves (Mollie posts a
@@ -17,6 +18,47 @@ HEADERS = {
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
     "Cross-Origin-Opener-Policy": "same-origin",
 }
+
+
+MAX_BODY_BYTES = 256 * 1024   # the longest real request (feedback, notes) is a few kilobytes
+
+
+class BodyLimitMiddleware:
+    """Refuses oversized requests, before they are read into the small server's memory. The announced
+    size is checked first; what really comes in is counted too, because the announcement can be missing."""
+
+    def __init__(self, app: ASGIApp, limit: int = MAX_BODY_BYTES):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        refuse = JSONResponse({"detail": "Dit verzoek is te groot."}, status_code=413, headers={"Connection": "close"})
+        announced = dict(scope["headers"]).get(b"content-length", b"0")
+        if not announced.isdigit() or int(announced) > self.limit:
+            return await refuse(scope, receive, send)
+        chunks, size, more = [], 0, True
+        if scope["method"] not in UNSAFE:
+            return await self.app(scope, receive, send)
+        while more:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            size += len(message.get("body", b""))
+            if size > self.limit:
+                return await refuse(scope, receive, send)
+            chunks.append(message.get("body", b""))
+            more = message.get("more_body", False)
+        sent = False
+
+        async def replay():
+            nonlocal sent
+            if sent:
+                return await receive()
+            sent = True
+            return {"type": "http.request", "body": b"".join(chunks), "more_body": False}
+
+        await self.app(scope, replay, send)
 
 
 def _origin(value: str) -> str:

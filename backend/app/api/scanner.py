@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -9,7 +9,9 @@ from app.adapters.registry import ADAPTERS, list_adapters
 from app.api.common import get_or_404
 from app.api.deps import get_current_user, require_platform_admin
 from app.core.config import get_settings
+from app.core.rate_limit import limiter
 from app.database.session import get_db
+from app.database.tenancy import scoped
 from app.models import (
     ConnectionStatus, MonitoringMethod, Notification, Product, ProductWatchlist, ScannerLog, Shop, StockSnapshot,
 )
@@ -104,7 +106,8 @@ def resume_shop(shop_id: int, db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/scanner/shops/{shop_id}/scan")
-def scan_now(shop_id: int, db: Session = Depends(get_db)) -> dict:
+@limiter.limit("6/minute")
+def scan_now(request: Request, shop_id: int, db: Session = Depends(get_db)) -> dict:
     s = get_or_404(db, Shop, shop_id, "Shop")
     state, why = scanner_state(s)
     if state in ("unsupported", "paused"):
@@ -115,7 +118,8 @@ def scan_now(shop_id: int, db: Session = Depends(get_db)) -> dict:
     try:
         if s.connection_status == ConnectionStatus.error:
             s.connection_status = ConnectionStatus.unverified  # explicit user retry
-        summary = scan_shop(db, s, client)
+        with scoped(db, None):   # one check serves, and alerts, every business that follows the page
+            summary = scan_shop(db, s, client)
     finally:
         client.close()
         scan_lock.release()

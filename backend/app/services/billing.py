@@ -24,7 +24,9 @@ GRACE = timedelta(days=3)
 
 
 class BillingError(Exception):
-    pass
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status   # Mollie's HTTP status, when it answered
 
 
 def billing_enabled() -> bool:
@@ -116,7 +118,7 @@ def _call(method: str, path: str, client: httpx.Client | None = None, **kw) -> d
     data = r.json() if r.content else {}
     if r.status_code >= 400:
         log.warning("Mollie %s %s -> %s: %s", method, path, r.status_code, data.get("detail"))
-        raise BillingError(f"Mollie weigerde het verzoek: {data.get('detail', r.status_code)}")
+        raise BillingError(f"Mollie weigerde het verzoek: {data.get('detail', r.status_code)}", r.status_code)
     return data
 
 
@@ -169,38 +171,57 @@ def _add_month(d: date, months: int = 1) -> date:
     raise ValueError(d)
 
 
+def _stop_subscription(ws: Workspace, client: httpx.Client | None = None) -> None:
+    """End the running subscription at Mollie. One that Mollie no longer knows is already stopped."""
+    try:
+        _call("DELETE", f"/customers/{ws.billing_customer_id}/subscriptions/{ws.billing_subscription_id}", client)
+    except BillingError as e:
+        if e.status not in (404, 410):
+            raise
+
+
 def handle_payment(db, payment_id: str, client: httpx.Client | None = None) -> str:
     """Process a Mollie webhook call: fetch the payment and update the workspace. Safe to repeat."""
     payment = _call("GET", f"/payments/{payment_id}", client)
     meta = payment.get("metadata") or {}
-    ws = db.get(Workspace, int(meta["workspace_id"])) if meta.get("workspace_id") else None
+    ws = db.get(Workspace, int(meta["workspace_id"]), with_for_update=True) if meta.get("workspace_id") else None
     if ws is None:
         return "ignored"
     status = payment.get("status")
-    if status == "paid":
-        paid_at = datetime.fromisoformat(payment.get("paidAt", "").replace("Z", "+00:00")) if payment.get("paidAt") \
-            else datetime.now(timezone.utc)
+    first = payment.get("sequenceType") == "first"
+    paid_at = datetime.fromisoformat(payment["paidAt"].replace("Z", "+00:00")) if payment.get("paidAt") \
+        else datetime.now(timezone.utc)
+    if status == "paid" and first and ws.billing_started_at and paid_at <= _aware(ws.billing_started_at):
+        pass   # reported again (a repeat, or a refund): must not bring back an older or cancelled subscription
+    elif status == "paid":
         interval = meta.get("interval") if meta.get("interval") in plans.INTERVALS else ws.billing_interval
         currency = meta.get("currency") if meta.get("currency") in plans.CURRENCIES else ws.currency
         mollie_interval, months = _period(interval)
         until = datetime.combine(_add_month(paid_at.date(), months), paid_at.timetz()) + GRACE
         if not ws.paid_until or _aware(ws.paid_until) < until:
             ws.paid_until = until
-        if payment.get("sequenceType") == "first" and meta.get("plan") in PLANS:
+        if first and meta.get("plan") in PLANS:
             plan = meta["plan"]
+            if ws.billing_subscription_id and ws.status != "cancelled":
+                _stop_subscription(ws, client)   # switching plans: never pay for two subscriptions
+                ws.billing_subscription_id = None
+                db.commit()
             ws.currency, ws.billing_interval = currency, interval
-            if not ws.billing_subscription_id or ws.status == "cancelled":
-                body = {"amount": _amount(price_cents(ws, plan), currency), "interval": mollie_interval,
-                        "startDate": _add_month(paid_at.date(), months).isoformat(),
-                        "description": f"LootTracker {PLANS[plan]}",
-                        "metadata": {"workspace_id": ws.id, "plan": plan, "currency": currency, "interval": interval}}
-                if hook := _webhook_url():
-                    body["webhookUrl"] = hook
-                sub = _call("POST", f"/customers/{ws.billing_customer_id}/subscriptions", client, json=body)
-                ws.billing_subscription_id = sub["id"]
+            body = {"amount": _amount(price_cents(ws, plan), currency), "interval": mollie_interval,
+                    "startDate": _add_month(paid_at.date(), months).isoformat(),
+                    "description": f"LootTracker {PLANS[plan]}",
+                    "metadata": {"workspace_id": ws.id, "plan": plan, "currency": currency, "interval": interval}}
+            if hook := _webhook_url():
+                body["webhookUrl"] = hook
+            sub = _call("POST", f"/customers/{ws.billing_customer_id}/subscriptions", client, json=body)
+            ws.billing_subscription_id = sub["id"]
+            ws.billing_started_at = paid_at
             ws.plan = plan
-        ws.status = "active"
-    elif status in ("failed", "expired", "canceled") and payment.get("sequenceType") == "recurring":
+            ws.status = "active"
+        elif ws.status != "cancelled":   # a last payment that was already on its way changes nothing
+            ws.status = "active"
+    elif status in ("failed", "expired", "canceled") and payment.get("sequenceType") == "recurring" \
+            and ws.status != "cancelled":
         ws.status = "past_due"
     db.commit()
     return status or "unknown"
@@ -208,6 +229,6 @@ def handle_payment(db, payment_id: str, client: httpx.Client | None = None) -> s
 
 def cancel(db, ws: Workspace, client: httpx.Client | None = None) -> None:
     if ws.billing_customer_id and ws.billing_subscription_id and ws.status != "cancelled":
-        _call("DELETE", f"/customers/{ws.billing_customer_id}/subscriptions/{ws.billing_subscription_id}", client)
+        _stop_subscription(ws, client)
     ws.status = "cancelled"
     db.commit()

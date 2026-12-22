@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    app_name: str = "Pokémon Sniper"
+    app_name: str = "LootTracker"
     environment: str = "development"   # "production" switches on the strict start-up checks
     database_url: str = "sqlite:///./pokemon_sniper.db"
     secret_key: str = "change-me"
@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     default_rate_limit: str = "300/minute"
     scheduler_enabled: bool = True
     # Scanner politeness settings
-    scanner_user_agent: str = "PokemonSniper/0.3 (personal price monitor; respects robots.txt)"
+    scanner_user_agent: str = "LootTracker/1.0 (price monitor; respects robots.txt)"
     scanner_timeout_seconds: float = 15.0
     scanner_retries: int = 2
     scanner_backoff_seconds: float = 5.0
@@ -93,7 +93,7 @@ class Settings(BaseSettings):
     ai_limit_pro: int = 100
     # E-mail (password reset) through Resend (https://resend.com). Without a key, no e-mails are sent.
     resend_api_key: str = ""
-    mail_from: str = ""            # e.g. "TCG Sniper <noreply@jouwdomein.nl>"
+    mail_from: str = ""            # e.g. "LootTracker <noreply@loottracker.nl>"
     support_email: str = ""        # shown to customers as contact address
     # Who offers the app: filled in on the terms, privacy statement and data processing agreement.
     legal_name: str = ""           # official (trade) name as registered with the KvK

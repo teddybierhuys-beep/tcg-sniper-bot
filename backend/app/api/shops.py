@@ -4,8 +4,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.common import conflict, get_or_404
 from app.api.deps import get_current_user, require_platform_admin
+from app.api.products import _in_use
 from app.database.session import get_db
-from app.models import ConnectionStatus, ProductWatchlist, Shop, ShopRestriction, StockSnapshot
+from app.models import (
+    AcquisitionPlanLine, ConnectionStatus, ProductWatchlist, PurchasePreparation, Shop, ShopRestriction, StockSnapshot,
+)
 from app.schemas.catalog import RestrictionIn, RestrictionOut, ShopIn, ShopOut
 from app.services.known_shops import add_known_shops
 
@@ -66,8 +69,10 @@ def update_shop(shop_id: int, body: ShopIn, db: Session = Depends(get_db)):
 @router.delete("/{shop_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
 def delete_shop(shop_id: int, db: Session = Depends(get_db)):
     s = get_or_404(db, Shop, shop_id, "Shop")
-    if db.scalar(select(func.count(StockSnapshot.id)).where(StockSnapshot.shop_id == s.id)):
+    if _in_use(db, StockSnapshot.shop_id, s.id):
         raise conflict("This shop has stock history. Pause it instead of deleting, so history is kept.")
+    if _in_use(db, PurchasePreparation.shop_id, s.id) or _in_use(db, AcquisitionPlanLine.shop_id, s.id):
+        raise conflict("This shop is part of someone's purchases or plans. Pause it instead of deleting.")
     db.delete(s)
     db.commit()
     return Response(status_code=204)

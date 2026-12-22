@@ -57,7 +57,7 @@ class WhatnotClient:
     def __init__(self, token: str, transport: httpx.BaseTransport | None = None, base_url: str = API_BASE,
                  pause_seconds: float = 0.12):
         self._http = httpx.Client(base_url=base_url, timeout=20, transport=transport, headers={
-            "Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "TCG-Sniper/1.0 (read-only)"})
+            "Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "LootTracker/1.0 (read-only)"})
         self._pause = pause_seconds   # stays well under 10 requests per second
 
     def close(self) -> None:

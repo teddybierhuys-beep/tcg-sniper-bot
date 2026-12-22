@@ -2,17 +2,18 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.ebay_browse import EbayBrowseClient, EbayNotConfigured, ebay_configured
-from app.api.common import get_or_404
-from app.api.deps import get_current_user, require_platform_admin
+from app.api.common import get_or_404, require_edit
+from app.api.deps import get_current_user
+from app.core.rate_limit import limiter
 from app.database.session import get_db
 from app.models import (
-    MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence, PriceHistory, PriceKind, Product, Shop,
+    MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence, PriceHistory, PriceKind, Product, Shop, User,
 )
 from app.services.bootstrap import get_or_create_settings
 from app.services.market import market_overview
@@ -93,23 +94,28 @@ def add_observation(product_id: int, body: ObservationIn, db: Session = Depends(
     return _obs_out(row)
 
 
-@router.patch("/market/observations/{obs_id}", dependencies=[Depends(require_platform_admin)])
-def set_confidence(obs_id: int, body: ConfidenceIn, db: Session = Depends(get_db)) -> dict:
+@router.patch("/market/observations/{obs_id}")
+def set_confidence(obs_id: int, body: ConfidenceIn, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)) -> dict:
     row = get_or_404(db, MarketSale, obs_id, "Observation")
+    require_edit(user, row)
     row.match_confidence = body.match_confidence
     db.commit()
     return _obs_out(row)
 
 
-@router.delete("/market/observations/{obs_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
-def delete_observation(obs_id: int, db: Session = Depends(get_db)):
-    db.delete(get_or_404(db, MarketSale, obs_id, "Observation"))
+@router.delete("/market/observations/{obs_id}", status_code=204)
+def delete_observation(obs_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    row = get_or_404(db, MarketSale, obs_id, "Observation")
+    require_edit(user, row)
+    db.delete(row)
     db.commit()
     return Response(status_code=204)
 
 
 @router.post("/market/{product_id}/refresh")
-def refresh(product_id: int, db: Session = Depends(get_db)) -> dict:
+@limiter.limit("10/minute")
+def refresh(request: Request, product_id: int, db: Session = Depends(get_db)) -> dict:
     p = db.scalar(select(Product).where(Product.id == product_id).options(selectinload(Product.identifiers)))
     if p is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Product not found")

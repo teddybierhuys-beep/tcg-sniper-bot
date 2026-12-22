@@ -63,6 +63,8 @@ class SetOut(BaseModel):
     monitored_count: int = 0
     schedule: ScheduleOut | None = None
     created_at: datetime
+    own: bool = False
+    editable: bool = False
 
 
 # ---------- Categories ----------
@@ -123,9 +125,12 @@ class ProductIn(BaseModel):
 
 
 class ProductPatch(BaseModel):
-    """Partial update used by the Release Planner for quick edits."""
+    """Partial update: quick edits in the Release Planner, and a customer's own targets."""
     target_price_cents: int | None = Cents
     max_price_cents: int | None = Cents
+    expected_resale_cents: int | None = Cents
+    desired_quantity: int | None = Field(default=None, ge=0, le=100_000)
+    notes: str | None = Field(default=None, max_length=5000)
     max_quantity: int | None = Field(default=None, ge=0, le=100_000)
     is_monitored: bool | None = None
     monitor_on_release: bool | None = None
@@ -204,6 +209,8 @@ class ProductOut(BaseModel):
     product_code: str | None = None
     identifiers: list[IdentifierOut] = []
     watchlists: list[WatchlistOut] = []
+    own: bool = False        # added by this business and only visible to it
+    editable: bool = False   # this person may change the product itself (not just their own targets)
 
 
 class MatchIn(BaseModel):

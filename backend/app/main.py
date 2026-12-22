@@ -7,13 +7,14 @@ from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy.exc import DataError, IntegrityError
 
 from app.api import (
     acquisition, admin, auth, billing, demo, health, intel, inventory, market, overview, products, purchases, releases, scanner, settings,
     sets, shops, simple, team, whatnot, platforms, legal, feedback, waitlist,
 )
 from app.core.config import get_settings, production_problems
-from app.core.middleware import SecurityMiddleware
+from app.core.middleware import BodyLimitMiddleware, SecurityMiddleware
 from app.core.logging import setup_logging
 from app.core.rate_limit import limiter
 from app.database.session import SessionLocal
@@ -35,7 +36,7 @@ async def lifespan(_: FastAPI):
         ensure_builtin_data(db)
     if cfg.scheduler_enabled:
         start_scheduler()
-    log.info("Pokémon Sniper API started")
+    log.info("LootTracker API started")
     yield
     stop_scheduler()
 
@@ -56,6 +57,20 @@ def create_app() -> FastAPI:
         CORSMiddleware, allow_origins=cfg.allowed_origins, allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type"],
     )
+    app.add_middleware(BodyLimitMiddleware)   # added last = runs first
+
+    @app.exception_handler(DataError)
+    @app.exception_handler(OverflowError)
+    async def impossible_value(request: Request, exc: Exception):
+        """A number, date or text the database can't store (too large, too long, a NUL character)."""
+        log.info("Refused a value on %s %s: %s", request.method, request.url.path, type(exc).__name__)
+        return JSONResponse(status_code=422, content={"detail": "Een van de ingevulde waarden kan niet (te groot, te lang of een vreemd teken)."})
+
+    @app.exception_handler(IntegrityError)
+    async def conflicting_value(request: Request, exc: Exception):
+        """Two people did the same thing at the same moment, or something else still uses this row."""
+        log.warning("Conflict on %s %s: %s", request.method, request.url.path, type(getattr(exc, "orig", exc)).__name__)
+        return JSONResponse(status_code=409, content={"detail": "Dit bestaat al of wordt nog ergens gebruikt. Vernieuw de pagina en probeer het opnieuw."})
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception):

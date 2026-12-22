@@ -3,7 +3,7 @@ import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,7 +12,7 @@ from app.api.deps import _as_aware, get_current_user, user_from_cookie
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.core import totp
-from app.core.security import hash_password, hash_token, new_session_token, verify_password
+from app.core.security import hash_password, hash_token, new_session_token, verify_nobody, verify_password
 from app.database.session import get_db
 from app.database.tenancy import scoped
 from app.models import LoginLink, User, UserSession, Workspace
@@ -56,6 +56,12 @@ def create_login_link(db: Session, user: User) -> tuple[str, datetime]:
     db.add(LoginLink(user_id=user.id, token_hash=hash_token(token), created_at=now, expires_at=expires))
     db.commit()
     return token, expires
+
+
+def drop_access(db: Session, user: User) -> None:
+    """After a new password: log out everywhere, and one-time password links that are still open stop working."""
+    db.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    db.execute(delete(LoginLink).where(LoginLink.user_id == user.id))
 
 
 def _valid_link(db: Session, token: str) -> LoginLink:
@@ -178,8 +184,8 @@ def signup(request: Request, body: SignupRequest, response: Response, db: Sessio
 
 
 @router.post("/forgot")
-@limiter.limit("3/minute")
-def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session = Depends(get_db)) -> dict:
+@limiter.limit("3/minute;10/hour")
+def forgot_password(request: Request, body: ForgotPasswordRequest, background: BackgroundTasks, db: Session = Depends(get_db)) -> dict:
     """E-mail a one-time link to choose a new password. Always gives the same answer, so nobody can
     find out which e-mail addresses have an account."""
     answer = {"ok": True, "email_enabled": mail.configured()}
@@ -190,9 +196,11 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
         return answer
     token, expires = create_login_link(db, user)
     link = f"{get_settings().frontend_origin.rstrip('/')}/welkom#{token}"
-    mail.send(user.email, "Nieuw wachtwoord kiezen",
-              f"Hallo,\n\nVia deze link kies je een nieuw wachtwoord (geldig tot {expires:%d-%m-%Y %H:%M} UTC):\n"
-              f"{link}\n\nHeb je dit niet aangevraagd? Dan kun je deze e-mail negeren.\n")
+    # Sent after the answer: waiting for the mail service would show that this address has an account.
+    background.add_task(
+        mail.send, user.email, "Nieuw wachtwoord kiezen",
+        f"Hallo,\n\nVia deze link kies je een nieuw wachtwoord (geldig tot {expires:%d-%m-%Y %H:%M} UTC):\n"
+        f"{link}\n\nHeb je dit niet aangevraagd? Dan kun je deze e-mail negeren.\n")
     return answer
 
 
@@ -213,6 +221,8 @@ def login(request: Request, body: LoginRequest, response: Response, db: Session 
     user = db.scalar(select(User).where(or_(func.lower(User.username) == name, func.lower(User.email) == name)))
     if user is not None:
         two_step.ensure_not_locked(user)
+    if user is None or user.password_hash == NO_PASSWORD:
+        verify_nobody(body.password)
     if user is None or not verify_password(body.password, user.password_hash):
         log.warning("Failed login attempt")
         if user is not None:
@@ -254,7 +264,7 @@ def change_password(request: Request, body: ChangePasswordRequest, response: Res
     if not verify_password(body.current_password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is wrong")
     user.password_hash = hash_password(body.new_password)
-    db.execute(delete(UserSession).where(UserSession.user_id == user.id))  # log out everywhere
+    drop_access(db, user)
     db.commit()
     _start_session(db, user, response)
     return {"ok": True}
@@ -276,8 +286,7 @@ def use_link(request: Request, body: UseLinkRequest, response: Response, db: Ses
     link = _valid_link(db, body.token)
     user = db.get(User, link.user_id)
     user.password_hash = hash_password(body.new_password)
-    db.execute(delete(LoginLink).where(LoginLink.user_id == user.id))   # the link is used up
-    db.execute(delete(UserSession).where(UserSession.user_id == user.id))  # log out old sessions
+    drop_access(db, user)   # also uses up the link
     db.commit()
     log.info("Password chosen via one-time link for %s", user.username)
     return _finish_login(db, user, response)
@@ -300,7 +309,7 @@ def owner_reset(request: Request, body: OwnerResetRequest, response: Response, d
     owner.password_hash = hash_password(body.new_password)
     two_step.switch_off(owner)       # lost phone and recovery codes: this is the way back in
     two_step.clear_failures(owner)
-    db.execute(delete(UserSession).where(UserSession.user_id == owner.id))
+    drop_access(db, owner)
     db.commit()
     log.info("Owner password reset with OWNER_RESET_CODE")
     _start_session(db, owner, response)

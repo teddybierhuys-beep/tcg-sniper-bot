@@ -4,8 +4,9 @@ Both work only from data in the database (stock snapshots, recorded market sales
 counts). They describe patterns; they do not predict with certainty. Every result says how
 much data it is based on, and nothing is shown when there is too little.
 """
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime, timedelta, timezone
+from itertools import groupby
 from statistics import median
 from zoneinfo import ZoneInfo
 
@@ -20,6 +21,7 @@ from app.models import (
 AMS = ZoneInfo("Europe/Amsterdam")
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 MIN_RESTOCKS_FOR_PATTERN = 3
+RESTOCK_WINDOW_DAYS = 120   # older restocks say little about today, and reading them all makes the page slow
 
 
 def _aware(dt: datetime) -> datetime:
@@ -31,7 +33,7 @@ def _iso(dt):
 
 
 # ---------- restock intelligence ----------
-def restock_pair(snaps: list[StockSnapshot]) -> dict:
+def restock_pair(snaps: list) -> dict:
     """Analyse the snapshot history of one product at one shop (snapshots sorted by time)."""
     known = [s for s in snaps if s.stock_status != StockStatus.unknown]
     restocks: list[datetime] = []
@@ -78,12 +80,19 @@ def restock_pair(snaps: list[StockSnapshot]) -> dict:
 
 
 def restock_overview(db: Session) -> list[dict]:
-    by_pair: dict[tuple[int, int], list[StockSnapshot]] = defaultdict(list)
-    for s in db.scalars(select(StockSnapshot).order_by(StockSnapshot.observed_at)).all():
-        by_pair[(s.product_id, s.shop_id)].append(s)
+    products = {p.id: p for p in db.scalars(select(Product))}
+    shops = {s.id: s for s in db.scalars(select(Shop))}
+    # Only the four columns that are needed, one product page at a time: with months of checks this is
+    # a lot of rows for a small server.
+    rows = db.execute(
+        select(StockSnapshot.product_id, StockSnapshot.shop_id, StockSnapshot.observed_at, StockSnapshot.stock_status,
+               StockSnapshot.is_demo)
+        .where(StockSnapshot.observed_at >= datetime.now(timezone.utc) - timedelta(days=RESTOCK_WINDOW_DAYS))
+        .order_by(StockSnapshot.product_id, StockSnapshot.shop_id, StockSnapshot.observed_at)
+        .execution_options(yield_per=2000))
     out = []
-    for (pid, sid), snaps in by_pair.items():
-        product, shop = db.get(Product, pid), db.get(Shop, sid)
+    for (pid, sid), group in groupby(rows, key=lambda r: (r.product_id, r.shop_id)):
+        product, shop, snaps = products[pid], shops[sid], list(group)
         out.append({"product_id": pid, "product": product.name, "language": product.language, "shop_id": sid,
                     "shop": shop.name, **restock_pair(snaps)})
     return sorted(out, key=lambda r: (-r["restock_count"], r["product"], r["shop"]))

@@ -21,7 +21,7 @@ from app.services.scoring import evaluate_all
 
 log = logging.getLogger(__name__)
 
-SYSTEM = """You are the analyst inside Pokémon Sniper, a personal tool for buying and reselling sealed Pokémon TCG products in the Netherlands/EU.
+SYSTEM = """You are the analyst inside LootTracker, a tool for buying and reselling sealed Pokémon TCG products in the Netherlands/EU.
 
 Answer the user's question using ONLY the DATA BRIEF in the user message. Rules:
 - Every number you mention must come from the brief. Cite where it comes from in square brackets, e.g. [opportunities: product 12] or [inventory.summary].

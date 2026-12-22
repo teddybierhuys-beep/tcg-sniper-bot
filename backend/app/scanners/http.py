@@ -4,12 +4,15 @@
 - Obeys robots.txt (cached per host).
 - Waits a minimum interval between requests to the same host.
 - Retries only transient failures (timeouts, 5xx) with exponential backoff.
+- Only opens public addresses, and follows a redirect only within the shop's own website.
 - Treats 403 / 429 / bot challenges as "blocked": stops, never works around them.
 """
+import ipaddress
 import logging
+import socket
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -23,6 +26,39 @@ CHALLENGE_MARKERS = ("captcha", "cf-challenge", "challenge-platform", "incapsula
                      "are you a robot", "access denied", "queue-it")
 
 
+MAX_REDIRECTS = 5
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").removeprefix("www.")
+    except ValueError:
+        return ""
+
+
+def same_site(url: str, website: str) -> bool:
+    """True when url is on the website itself or one of its subdomains, on the normal web port."""
+    host, site = _host(url), _host(website)
+    try:
+        parts = urlsplit(url)
+        plain = parts.username is None and parts.port in (None, 80, 443, urlsplit(website).port)
+    except ValueError:
+        return False
+    return bool(host and site) and plain and (host == site or host.endswith("." + site))
+
+
+def is_public(host: str) -> bool:
+    """False when a name or address leads to our own server or network (127.0.0.1, 10.x, ...)."""
+    try:
+        addresses = [ipaddress.ip_address(host.strip("[]"))]
+    except ValueError:
+        try:
+            addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in socket.getaddrinfo(host, None)]
+        except (OSError, UnicodeError):
+            return True   # unknown name: the request itself will fail
+    return all(a.is_global for a in addresses)
+
+
 class PoliteClient:
     def __init__(self, transport: httpx.BaseTransport | None = None, sleep=time.sleep, clock=time.monotonic):
         cfg = get_settings()
@@ -33,10 +69,27 @@ class PoliteClient:
         self._sleep, self._clock = sleep, clock
         self._client = httpx.Client(transport=transport, timeout=httpx.Timeout(cfg.scanner_timeout_seconds),
                                     headers={"User-Agent": self.user_agent, "Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8"},
-                                    follow_redirects=True, max_redirects=5)
+                                    follow_redirects=False)
+        # Test transports answer for made-up shop names, so there is nothing to look up.
+        self._check_address = transport is None
         self._robots: dict[str, RobotFileParser | None] = {}
         self._last_request: dict[str, float] = {}
         self._lock = threading.Lock()
+
+    def _fetch(self, url: str) -> httpx.Response:
+        """GET, following redirects only within the same website."""
+        request = self._client.build_request("GET", url)
+        for _ in range(MAX_REDIRECTS + 1):
+            if self._check_address and not is_public(request.url.host):
+                raise AdapterError("This address is not a public website", retryable=False)
+            r = self._client.send(request)
+            if r.next_request is None:
+                return r
+            if not same_site(str(r.next_request.url), url):
+                raise AdapterError("The page redirects to another website. Check the product link.", retryable=False,
+                                   http_status=r.status_code)
+            request = r.next_request
+        raise AdapterError("The page keeps redirecting", retryable=False)
 
     def close(self) -> None:
         self._client.close()
@@ -57,7 +110,7 @@ class PoliteClient:
             parser = RobotFileParser()
             try:
                 self._wait_turn(parts.netloc)
-                r = self._client.get(base + "/robots.txt")
+                r = self._fetch(base + "/robots.txt")
                 if r.status_code in (401, 403):
                     self._robots[base] = None          # robots.txt itself forbidden -> treat as disallow
                 elif r.status_code >= 400:
@@ -75,7 +128,10 @@ class PoliteClient:
         if urlsplit(url).scheme not in ("http", "https"):
             raise AdapterError("Only http(s) URLs can be scanned", retryable=False)
         if not self.allowed_by_robots(url):
-            raise BlockedError("robots.txt does not allow automated access to this page")
+            message = "robots.txt does not allow automated access to this page"
+            if self.allowed_by_robots(urljoin(url, "/")):
+                raise AdapterError(message, retryable=False)   # only this page: the rest of the shop is fine
+            raise BlockedError(message)
         host = urlsplit(url).netloc
         last_error: AdapterError | None = None
         for attempt in range(self.retries + 1):
@@ -83,7 +139,7 @@ class PoliteClient:
                 self._sleep(self.backoff_base * (2 ** (attempt - 1)))
             self._wait_turn(host)
             try:
-                r = self._client.get(url)
+                r = self._fetch(url)
             except httpx.TimeoutException:
                 last_error = AdapterError("Timed out")
                 continue
