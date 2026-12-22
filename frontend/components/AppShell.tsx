@@ -159,7 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <SecurityNotice />
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">{children}</main>
         <footer className="mx-auto w-full max-w-7xl space-y-1 px-4 pb-6 text-xs text-zinc-500 sm:px-6">
-          <p>LootTracker geeft informatie, geen advies. Prijzen, voorraad en winst kunnen afwijken: controleer ze zelf voordat je koopt.</p>
+          <p>LootTracker geeft informatie, geen advies. Gebruik is op eigen verantwoordelijkheid. Prijzen, voorraad en winst kunnen afwijken: controleer ze zelf voordat je koopt.</p>
           <p><LegalLinks /></p>
         </footer>
       </div>
