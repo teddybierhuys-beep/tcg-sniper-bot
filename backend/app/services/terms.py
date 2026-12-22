@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models import TermsAcceptance, User
 
-TERMS_VERSION = "2026-12-22"
+TERMS_VERSION = "2026-12-22.2"
 DOCS = ("voorwaarden", "privacy", "verwerkersovereenkomst")
 FOLDER = Path(__file__).resolve().parents[1] / "legal"
 
