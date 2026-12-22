@@ -1,6 +1,8 @@
 """Subscription page, Mollie webhook, and the business's own account (export / delete)."""
 import logging
+import re
 from datetime import datetime, timezone
+from typing import Literal
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -110,6 +112,29 @@ def export(request: Request, user: User = Depends(_owner), db: Session = Depends
         if issubclass(cls, TenantScoped):
             data["tables"][cls.__tablename__] = [_row(o) for o in db.scalars(select(cls)).all()]
     return data
+
+
+FILE_TYPES = {
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+
+
+@router.get("/account/export/{kind}")
+@limiter.limit("10/minute")
+def export_file(request: Request, kind: Literal["xlsx", "docx"], user: User = Depends(_owner),
+                db: Session = Depends(get_db)):
+    """The administration as an Excel workbook (everything) or a Word report (to read or print)."""
+    # Loaded only when someone downloads: these libraries take memory the small server can use better.
+    from app.services.administration.collect import collect
+    if kind == "xlsx":
+        from app.services.administration.excel import build
+    else:
+        from app.services.administration.word import build
+    admin = collect(db, user.workspace)
+    name = re.sub(r"[^a-z0-9]+", "-", user.workspace.name.lower()).strip("-")[:60] or "bedrijf"
+    return Response(build(admin), media_type=FILE_TYPES[kind], headers={
+        "Content-Disposition": f'attachment; filename="administratie-{name}-{admin.made_at:%Y-%m-%d}.{kind}"'})
 
 
 class DeleteAccountIn(BaseModel):
