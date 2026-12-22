@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AdministrationDownload } from "@/components/AdministrationDownload";
 import { useAuth } from "@/components/AuthProvider";
+import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, Card, Input, PageHeader, Table } from "@/components/ui";
 import { api, formatMoney } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -44,6 +46,7 @@ export default function BillingPage() {
   const { data, error, reload } = useApi<Billing>("/api/billing");
   const [msg, setMsg] = useState<{ kind: "error" | "success" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState<"cancel" | "delete" | null>(null);   // which "are you sure" window is open
   const [confirmName, setConfirmName] = useState("");
   const [currency, setCurrency] = useState<Currency | null>(null);   // null = what the account uses now
   const [period, setPeriod] = useState<Interval | null>(null);
@@ -77,10 +80,10 @@ export default function BillingPage() {
   });
 
   const cancel = () => run(async () => {
-    if (!window.confirm("Abonnement opzeggen? Je kunt de app blijven gebruiken tot het einde van de betaalde maand.")) return;
+    setLeaving(null);
     await api("/api/billing/cancel", { method: "POST" });
     await reload();
-    setMsg({ kind: "success", text: "Opgezegd. Je houdt toegang tot het einde van de betaalde periode." });
+    setMsg({ kind: "success", text: "Opgezegd. Je houdt toegang tot het einde van de betaalde periode. Je administratie downloaden kan ook daarna nog, onderaan deze pagina." });
   });
 
   const exportData = () => run(async () => {
@@ -94,7 +97,7 @@ export default function BillingPage() {
   });
 
   const deleteAccount = () => run(async () => {
-    if (!window.confirm("Weet je het zeker? Al je gegevens worden voorgoed gewist. Dit kun je niet ongedaan maken.")) return;
+    setLeaving(null);
     await api("/api/account/delete", { method: "POST", body: JSON.stringify({ confirm_name: confirmName }) });
     await refresh();
   });
@@ -183,24 +186,50 @@ export default function BillingPage() {
         </>
       )}
       {data.has_subscription && data.is_owner && (
-        <Button variant="secondary" disabled={busy} onClick={() => void cancel()}>Abonnement opzeggen</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => setLeaving("cancel")}>Abonnement opzeggen</Button>
       )}
 
       {data.is_owner && (
         <Card title="Je gegevens" subtitle="Volgens de privacywet (AVG) kun je je gegevens altijd meenemen of laten wissen.">
           <div className="space-y-4 text-sm">
-            <Button variant="secondary" disabled={busy} onClick={() => void exportData()}>Download al mijn gegevens</Button>
+            <div className="space-y-2">
+              <p><b>Je administratie downloaden.</b> Dit kan altijd, ook als je hebt opgezegd.</p>
+              <AdministrationDownload />
+              <button type="button" disabled={busy} onClick={() => void exportData()} className="text-xs text-zinc-500 hover:underline">
+                Technisch bestand (JSON), om over te zetten naar een ander programma
+              </button>
+            </div>
             {!data.is_platform && (
               <div className="space-y-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
                 <p><b>Account verwijderen.</b> Typ de naam van je bedrijf (<b>{data.workspace_name}</b>) om te bevestigen.</p>
                 <Input label="Naam van je bedrijf" value={confirmName} onChange={(e) => setConfirmName(e.target.value)} />
-                <Button variant="danger" disabled={busy || confirmName !== data.workspace_name} onClick={() => void deleteAccount()}>
+                <Button variant="danger" disabled={busy || confirmName !== data.workspace_name} onClick={() => setLeaving("delete")}>
                   Verwijder mijn account en alle gegevens
                 </Button>
               </div>
             )}
           </div>
         </Card>
+      )}
+
+      {leaving && (
+        <Modal title={leaving === "cancel" ? "Abonnement opzeggen" : "Account verwijderen"} onClose={() => setLeaving(null)}>
+          <div className="space-y-4 text-sm">
+            {leaving === "cancel"
+              ? <p>Je kunt de app blijven gebruiken tot het einde van de betaalde periode{data.paid_until && ` (${date(data.paid_until)})`}.</p>
+              : <Alert>Al je gegevens worden meteen en voorgoed gewist. Daarna kun je niets meer downloaden.</Alert>}
+            <div className="space-y-2">
+              <p><b>Download eerst je administratie</b>, dan heb je alles nog.</p>
+              <AdministrationDownload />
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+              <Button variant="secondary" onClick={() => setLeaving(null)}>Terug</Button>
+              <Button variant="danger" disabled={busy} onClick={() => void (leaving === "cancel" ? cancel() : deleteAccount())}>
+                {leaving === "cancel" ? "Ja, zeg mijn abonnement op" : "Ja, verwijder alles voorgoed"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );
