@@ -19,7 +19,6 @@ from app.services import plans
 
 log = logging.getLogger(__name__)
 
-PLANS = {"basic": "Basis", "pro": "Pro"}
 GRACE = timedelta(days=3)
 
 
@@ -62,7 +61,7 @@ def summary(ws: Workspace) -> dict:
         "has_subscription": bool(ws.billing_subscription_id) and ws.status != "cancelled",
         "prices": plans.price_table(ws.discount_pct), "currency": ws.currency, "interval": ws.billing_interval,
         "founder": ws.founder, "discount_pct": ws.discount_pct, "limits": plans.limits(ws),
-        "plan_limits": {k: plans.LIMITS[k] for k in ("basic", "pro")},
+        "plan_limits": {k: plans.LIMITS[k] for k in plans.PLANS},
         "ai": ai_allowance(ws), "support_email": cfg.support_email or None,
     }
 
@@ -73,7 +72,8 @@ def ai_limit(ws: Workspace) -> int:
     if ws.is_platform or ws.plan == "free":
         return -1
     cfg = get_settings()
-    return {"trial": cfg.ai_limit_trial, "basic": cfg.ai_limit_basic, "pro": cfg.ai_limit_pro}.get(ws.plan, 0)
+    return {"trial": cfg.ai_limit_trial, "basic": cfg.ai_limit_basic, "pro": cfg.ai_limit_pro,
+            "max": cfg.ai_limit_max}.get(ws.plan, 0)
 
 
 def ai_allowance(ws: Workspace, today: date | None = None) -> dict:
@@ -91,7 +91,7 @@ def use_ai_question(ws: Workspace, today: date | None = None) -> None:
     limit = ai_limit(ws)
     if 0 <= limit <= ws.ai_questions_used:
         raise BillingError("Je hebt deze maand al je AI-vragen gebruikt." if limit else
-                           "De AI-analist zit niet in je abonnement. Kies Pro om hem te gebruiken.")
+                           "De AI-analist zit niet in je abonnement. Kies Plus of Max om hem te gebruiken.")
     ws.ai_questions_used += 1
 
 
@@ -140,7 +140,7 @@ def start_checkout(ws: Workspace, plan: str, email: str | None, client: httpx.Cl
                    currency: str = "EUR", interval: str = "month") -> str:
     """Create the first payment (which also gives Mollie permission for the later payments) and
     return the address of Mollie's payment page."""
-    if plan not in PLANS:
+    if plan not in plans.PLANS:
         raise BillingError("Onbekend abonnement.")
     if currency not in plans.CURRENCIES or interval not in plans.INTERVALS:
         raise BillingError("Onbekende valuta of betaalperiode.")
@@ -152,7 +152,7 @@ def start_checkout(ws: Workspace, plan: str, email: str | None, client: httpx.Cl
     payload = {
         "amount": _amount(price_cents(ws, plan, currency, interval), currency), "customerId": ws.billing_customer_id,
         "sequenceType": "first", "redirectUrl": f"{origin}/abonnement?betaald=1",
-        "description": f"LootTracker {PLANS[plan]} - eerste {'jaar' if interval == 'year' else 'maand'}",
+        "description": f"LootTracker {plans.PLANS[plan]} - eerste {'jaar' if interval == 'year' else 'maand'}",
         "metadata": {"workspace_id": ws.id, "plan": plan, "currency": currency, "interval": interval},
     }
     if hook := _webhook_url():
@@ -200,7 +200,7 @@ def handle_payment(db, payment_id: str, client: httpx.Client | None = None) -> s
         until = datetime.combine(_add_month(paid_at.date(), months), paid_at.timetz()) + GRACE
         if not ws.paid_until or _aware(ws.paid_until) < until:
             ws.paid_until = until
-        if first and meta.get("plan") in PLANS:
+        if first and meta.get("plan") in plans.PLANS:
             plan = meta["plan"]
             if ws.billing_subscription_id and ws.status != "cancelled":
                 _stop_subscription(ws, client)   # switching plans: never pay for two subscriptions
@@ -209,7 +209,7 @@ def handle_payment(db, payment_id: str, client: httpx.Client | None = None) -> s
             ws.currency, ws.billing_interval = currency, interval
             body = {"amount": _amount(price_cents(ws, plan), currency), "interval": mollie_interval,
                     "startDate": _add_month(paid_at.date(), months).isoformat(),
-                    "description": f"LootTracker {PLANS[plan]}",
+                    "description": f"LootTracker {plans.PLANS[plan]}",
                     "metadata": {"workspace_id": ws.id, "plan": plan, "currency": currency, "interval": interval}}
             if hook := _webhook_url():
                 body["webhookUrl"] = hook

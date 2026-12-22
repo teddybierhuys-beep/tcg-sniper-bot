@@ -91,7 +91,7 @@ def _whatnot_job() -> None:
             log.warning("Whatnot sync: %s", result["error"])
     try:
         with SessionLocal() as db:
-            # Automatic syncing is a Pro feature: a business that moved to Basic keeps its data,
+            # Automatic syncing is a Plus and Max feature: a business that moved to Basic keeps its data,
             # but its orders are no longer fetched automatically.
             ids = set(db.scalars(select(WhatnotConnection.workspace_id)))
             ids = {w.id for w in db.scalars(select(Workspace).where(Workspace.id.in_(ids))) if limits(w)["connections"]}

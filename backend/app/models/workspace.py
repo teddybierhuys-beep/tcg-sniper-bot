@@ -26,7 +26,7 @@ class Workspace(TimestampMixin, Base):
     # The app owner's own business: never billed, may manage the shared catalogue and sees the
     # customer overview. Exactly one workspace has this (the first one).
     is_platform: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
-    # trial | basic | pro | free (free = never billed, e.g. the platform workspace or a friend)
+    # trial | basic | pro | max | free (pro = "Plus" on screen; free = never billed, e.g. the platform workspace or a friend)
     plan: Mapped[str] = mapped_column(String(20), default="trial", server_default="trial", nullable=False)
     # active | past_due | cancelled
     status: Mapped[str] = mapped_column(String(20), default="active", server_default="active", nullable=False)

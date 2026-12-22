@@ -258,7 +258,7 @@ class ReleaseModeIn(BaseModel):
 
 @router.post("/release-mode")
 def release_mode(body: ReleaseModeIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """New set coming out: check every shop every few minutes for the next few days (Pro)."""
+    """New set coming out: check every shop every few minutes for the next few days (Plus and Max)."""
     if body.days:
         plans.require_feature(user.workspace, "release_mode")
     s = get_or_create_settings(db)

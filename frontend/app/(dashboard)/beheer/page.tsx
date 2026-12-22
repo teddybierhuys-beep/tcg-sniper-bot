@@ -17,6 +17,8 @@ function d(iso: string | null) {
 }
 
 /** The app owner's overview of all businesses that use the app. Shows counts only, never their data. */
+const PLAN_NAMES: Record<string, string> = { basic: "basis", pro: "plus", free: "gratis" };
+
 export default function AdminPage() {
   const { data, error, reload } = useApi<{ billing_enabled: boolean; legal_missing: string[]; terms_version: string; workspaces: Customer[] }>("/api/admin/workspaces");
   const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
@@ -47,7 +49,7 @@ export default function AdminPage() {
             <tr key={w.id}>
               <td><div className="font-medium">{w.name} {w.is_platform && <Badge tone="blue">jij</Badge>}</div>
                 <div className="text-xs text-zinc-500">{w.owner}</div></td>
-              <td><Badge tone={w.has_access ? "green" : "red"}>{w.plan}</Badge>{w.status !== "active" && <> <Badge tone="amber">{w.status}</Badge></>}
+              <td><Badge tone={w.has_access ? "green" : "red"}>{PLAN_NAMES[w.plan] ?? w.plan}</Badge>{w.status !== "active" && <> <Badge tone="amber">{w.status}</Badge></>}
                 <div className="text-xs text-zinc-500">
                   {w.plan === "trial" && `proef tot ${d(w.trial_ends_at)}`}{w.paid_until && `betaald tot ${d(w.paid_until)}`}
                 </div></td>
@@ -61,7 +63,7 @@ export default function AdminPage() {
               <td>{!w.is_platform && (
                 <div className="flex flex-wrap items-center gap-2">
                   <Select aria-label="Abonnement" value={w.plan} onChange={(e) => void update(w.id, { plan: e.target.value }, `${w.name}: abonnement aangepast.`)}>
-                    <option value="trial">trial</option><option value="basic">basic</option><option value="pro">pro</option><option value="free">gratis</option>
+                    <option value="trial">trial</option><option value="basic">basis</option><option value="pro">plus</option><option value="max">max</option><option value="free">gratis</option>
                   </Select>
                   <Button variant="secondary" onClick={() => void update(w.id, { extend_trial_days: 14 }, `${w.name}: 14 dagen extra proef.`)}>+14 dagen</Button>
                 </div>)}</td>

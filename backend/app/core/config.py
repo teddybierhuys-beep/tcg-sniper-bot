@@ -79,18 +79,22 @@ class Settings(BaseSettings):
     mollie_api_key: str = ""
     mollie_api_base: str = "https://api.mollie.com/v2"
     # Monthly prices per currency (EUR and GBP include VAT, USD excludes sales tax).
-    # A year costs `yearly_months_paid` months.
+    # A year costs `yearly_months_paid` months. "pro" is the plan customers know as Plus.
     price_basic_cents: int = 1500
     price_pro_cents: int = 3000
+    price_max_cents: int = 5000
     price_basic_gbp_cents: int = 1300
     price_pro_gbp_cents: int = 2600
+    price_max_gbp_cents: int = 4300
     price_basic_usd_cents: int = 1600
     price_pro_usd_cents: int = 3200
+    price_max_usd_cents: int = 5300
     yearly_months_paid: int = 10
     # AI Analyst questions per month per plan (-1 = unlimited). The platform workspace is unlimited.
     ai_limit_trial: int = 10
     ai_limit_basic: int = 0
     ai_limit_pro: int = 100
+    ai_limit_max: int = 100
     # E-mail (password reset) through Resend (https://resend.com). Without a key, no e-mails are sent.
     resend_api_key: str = ""
     mail_from: str = ""            # e.g. "LootTracker <noreply@loottracker.nl>"

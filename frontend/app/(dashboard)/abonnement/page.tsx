@@ -11,31 +11,38 @@ import { useApi } from "@/lib/useApi";
 type Billing = {
   billing_enabled: boolean; plan: string; status: string; is_platform: boolean; has_access: boolean;
   trial_ends_at: string | null; paid_until: string | null; has_subscription: boolean;
-  prices: Record<Currency, Record<"basic" | "pro", Record<Interval, { list: number; price: number }>>>;
+  prices: Record<Currency, Record<Plan, Record<Interval, { list: number; price: number }>>>;
   currency: Currency; interval: Interval; founder: boolean; discount_pct: number;
-  limits: Limits; plan_limits: { basic: Limits; pro: Limits }; usage: { logins: number; watches: number };
+  limits: Limits; plan_limits: Record<Plan, Limits>; usage: { logins: number; watches: number };
   ai: { limit: number; used: number; left: number | null };
   support_email: string | null; workspace_name: string; is_owner: boolean;
 };
+type Plan = "basic" | "pro" | "max";   // "pro" is called Plus on screen
 type Currency = "EUR" | "GBP" | "USD";
 type Interval = "month" | "year";
 type Limits = { logins: number; watches: number | null; release_mode: boolean; connections: boolean };
 
 const CURRENCIES: Currency[] = ["EUR", "GBP", "USD"];
 
-/** What Basic and Pro include, side by side. */
-const COMPARE: { label: string; basic: (l: Limits) => string; pro: (l: Limits) => string }[] = [
-  { label: "Voorraad, inkoop, verkopen en winst", basic: () => "✓", pro: () => "✓" },
-  { label: "Kosten per verkoopplatform vergelijken", basic: () => "✓", pro: () => "✓" },
-  { label: "Winkels volgen en Telegram-meldingen", basic: () => "✓", pro: () => "✓" },
-  { label: "Producten tegelijk volgen", basic: (l) => `${l.watches}`, pro: (l) => `${l.watches}` },
-  { label: "Logins voor je team", basic: (l) => `${l.logins}`, pro: (l) => `${l.logins}` },
-  { label: "Release-modus (extra snel checken bij nieuwe sets)", basic: () => "—", pro: () => "✓" },
-  { label: "Whatnot-koppeling (orders automatisch ophalen)", basic: () => "—", pro: () => "✓" },
-  { label: "AI-analist", basic: () => "—", pro: () => "100 vragen per maand" },
+const PLANS: { key: Plan; name: string; blurb: string }[] = [
+  { key: "basic", name: "Basis", blurb: "Voor wie alleen verkoopt en zijn winst wil bijhouden." },
+  { key: "pro", name: "Plus", blurb: "Voor wie met een team werkt, meer volgt en bij releases snel wil zijn." },
+  { key: "max", name: "Max", blurb: "Alles van Plus, en je volgt zoveel winkellinks als je wilt." },
 ];
 
-const PLAN_NAMES: Record<string, string> = { trial: "Proefperiode", basic: "Basis", pro: "Pro", free: "Gratis" };
+/** What each plan includes, side by side. */
+const COMPARE: { label: string; value: (l: Limits, plan: Plan) => string }[] = [
+  { label: "Voorraad, inkoop, verkopen en winst", value: () => "✓" },
+  { label: "Kosten per platform vergelijken", value: () => "✓" },
+  { label: "Winkels volgen en Telegram-meldingen", value: () => "✓" },
+  { label: "Winkellinks tegelijk volgen (één product bij één winkel)", value: (l) => l.watches === null ? "Onbeperkt" : `${l.watches}` },
+  { label: "Logins voor je team", value: (l) => `${l.logins}` },
+  { label: "Release-modus (extra snel checken bij nieuwe sets)", value: (l) => l.release_mode ? "✓" : "—" },
+  { label: "Whatnot-koppeling (orders automatisch ophalen)", value: (l) => l.connections ? "✓" : "—" },
+  { label: "AI-analist (vragen per maand)", value: (_, plan) => plan === "basic" ? "—" : "100" },
+];
+
+const PLAN_NAMES: Record<string, string> = { trial: "Proefperiode", basic: "Basis", pro: "Plus", max: "Max", free: "Gratis" };
 
 function date(iso: string | null) {
   return iso ? new Intl.DateTimeFormat("nl-NL", { dateStyle: "long" }).format(new Date(iso)) : "—";
@@ -72,7 +79,7 @@ export default function BillingPage() {
     }
   }
 
-  const checkout = (plan: "basic" | "pro") => run(async () => {
+  const checkout = (plan: Plan) => run(async () => {
     const r = await api<{ checkout_url: string }>("/api/billing/checkout", {
       method: "POST", body: JSON.stringify({ plan, currency: currency ?? data?.currency, interval: period ?? data?.interval }),
     });
@@ -108,10 +115,6 @@ export default function BillingPage() {
   const cur = currency ?? data.currency;
   const per = period ?? data.interval;
   const money = (cents: number) => formatMoney(cents, cur);
-  const plans: { key: "basic" | "pro"; name: string; blurb: string }[] = [
-    { key: "basic", name: "Basis", blurb: "Voor wie alleen verkoopt en zijn winst wil bijhouden." },
-    { key: "pro", name: "Pro", blurb: "Voor wie met een team werkt, veel volgt en bij releases snel wil zijn." },
-  ];
 
   return (
     <div className="space-y-6">
@@ -126,11 +129,11 @@ export default function BillingPage() {
             {data.status === "cancelled" && <> <Badge tone="amber">opgezegd</Badge></>}
             {data.status === "past_due" && <> <Badge tone="red">betaling mislukt</Badge></>}
           </p>
-          {data.plan === "trial" && <p>Gratis tot en met {date(data.trial_ends_at)}. In je proefperiode kun je alles van Pro gebruiken.</p>}
+          {data.plan === "trial" && <p>Gratis tot en met {date(data.trial_ends_at)}. In je proefperiode kun je alles van Plus gebruiken.</p>}
           {data.paid_until && <p>Betaald tot {date(data.paid_until)}.</p>}
           {data.discount_pct > 0 && <p>Als founder krijg je {data.discount_pct}% korting op elke betaling, zolang je abonnement loopt.</p>}
           <p>Gebruik: {data.usage.logins} van {data.limits.logins} logins · {data.usage.watches}
-            {data.limits.watches === null ? " gevolgde producten" : ` van ${data.limits.watches} gevolgde producten`}</p>
+            {data.limits.watches === null ? " gevolgde winkellinks (onbeperkt)" : ` van ${data.limits.watches} gevolgde winkellinks`}</p>
           <p>AI-vragen deze maand: {data.ai.limit < 0 ? "onbeperkt" : `${data.ai.used} van ${data.ai.limit}`}</p>
           {!data.billing_enabled && <p className="text-zinc-500">Betalen staat nog niet aan: je kunt de app voorlopig gratis gebruiken.</p>}
           {data.support_email && <p className="text-zinc-500">Vragen? Mail naar {data.support_email}.</p>}
@@ -156,8 +159,8 @@ export default function BillingPage() {
             </label>
             {cur === "USD" && <span className="text-zinc-500">Prijzen in dollar zijn zonder sales tax.</span>}
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {plans.map((p) => {
+          <div className="grid gap-4 md:grid-cols-3">
+            {PLANS.map((p) => {
               const price = data.prices[cur][p.key][per];
               return (
                 <Card key={p.key} title={p.name} subtitle={p.blurb}>
@@ -177,9 +180,9 @@ export default function BillingPage() {
           </div>
           <Card title="Wat zit erin?">
             <Table>
-              <thead><tr><th></th><th>Basis</th><th>Pro</th></tr></thead>
+              <thead><tr><th></th>{PLANS.map((p) => <th key={p.key}>{p.name}</th>)}</tr></thead>
               <tbody>{COMPARE.map((row) => (
-                <tr key={row.label}><td>{row.label}</td><td>{row.basic(data.plan_limits.basic)}</td><td>{row.pro(data.plan_limits.pro)}</td></tr>
+                <tr key={row.label}><td>{row.label}</td>{PLANS.map((p) => <td key={p.key}>{row.value(data.plan_limits[p.key], p.key)}</td>)}</tr>
               ))}</tbody>
             </Table>
           </Card>

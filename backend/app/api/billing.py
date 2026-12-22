@@ -31,7 +31,7 @@ def _owner(user: User = Depends(get_current_user)) -> User:
 
 
 class CheckoutIn(BaseModel):
-    plan: str = Field(pattern=r"^(basic|pro)$")
+    plan: str = Field(pattern=r"^(basic|pro|max)$")
     currency: str = Field(default="EUR", pattern=r"^(EUR|GBP|USD)$")
     interval: str = Field(default="month", pattern=r"^(month|year)$")
 

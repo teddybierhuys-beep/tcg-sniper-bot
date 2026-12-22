@@ -54,7 +54,7 @@ WORDS = {
     "feedback": {"idea": "Idee", "problem": "Probleem", "question": "Vraag", "other": "Anders"},
     "feedback_status": {"new": "Nieuw", "planned": "Gepland", "done": "Afgehandeld"},
     "basis": {"market": "Verkoopprijzen laatste 30 dagen", "estimate": "Eigen schatting", "unknown": "Onbekend"},
-    "account_plan": {"trial": "Proefperiode", "basic": "Basis", "pro": "Pro", "free": "Gratis"},
+    "account_plan": {"trial": "Proefperiode", "basic": "Basis", "pro": "Plus", "max": "Max", "free": "Gratis"},
     "account_status": {"active": "Actief", "past_due": "Betaling mislukt", "cancelled": "Opgezegd"},
 }
 

@@ -1,4 +1,4 @@
-"""Basic vs Pro limits, prices per currency and period, founders, and the public waiting list."""
+"""Basic, Plus ("pro") and Max limits, prices per currency and period, founders, and the public waiting list."""
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -10,8 +10,8 @@ from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.database.tenancy import scoped
 from app.main import app
-from app.models import Product, Shop, WaitlistEntry, Workspace
-from app.services import billing, plans
+from app.models import PokemonSet, Product, ProductWatchlist, Shop, WaitlistEntry, Workspace
+from app.services import billing, plans, releases
 from tests.test_workspaces import _signup
 
 
@@ -37,6 +37,7 @@ def test_prices_per_currency_period_and_discount():
     assert plans.price_cents("basic", "EUR", "month", 20) == 1200      # founder discount
     table = plans.price_table(20)
     assert table["USD"]["pro"]["year"] == {"list": 32000, "price": 25600}
+    assert table["EUR"]["max"]["month"] == {"list": 5000, "price": 4000}
 
 
 def test_checkout_uses_currency_interval_and_founder_discount(db, monkeypatch):
@@ -72,45 +73,102 @@ def test_checkout_uses_currency_interval_and_founder_discount(db, monkeypatch):
     assert billing._aware(ws.paid_until) > datetime(2027, 12, 18, tzinfo=timezone.utc)
 
 
-# ---------- what Basic and Pro include ----------
+# ---------- what Basic, Plus and Max include ----------
 
-def test_basic_has_one_login_pro_has_five(auth_client, signup_on, db):
+def test_basic_has_one_login_plus_has_five(auth_client, signup_on, db):
     shop = _signup("Kaarten A", "a@example.com")
     _set_plan(db, "Kaarten A", "basic")
     r = shop.post("/api/team/users", json={"username": "helper1"})
-    assert r.status_code == 403 and "Pro" in r.json()["detail"]
+    assert r.status_code == 403 and "Plus of Max" in r.json()["detail"]
     _set_plan(db, "Kaarten A", "pro")
     for i in range(4):
         assert shop.post("/api/team/users", json={"username": f"helper{i}"}).status_code == 201
     assert shop.post("/api/team/users", json={"username": "helper9"}).status_code == 403
+    _set_plan(db, "Kaarten A", "max")
+    r = shop.post("/api/team/users", json={"username": "helper9"})
+    assert r.status_code == 403 and "Met" not in r.json()["detail"]   # no bigger plan to suggest
 
 
-def test_release_mode_and_whatnot_link_are_pro(auth_client, signup_on, db):
+def test_release_mode_and_whatnot_link_are_plus(auth_client, signup_on, db):
     shop = _signup("Kaarten A", "a@example.com")
-    assert shop.post("/api/simple/release-mode", json={"days": 2}).status_code == 200   # trial = Pro
+    assert shop.post("/api/simple/release-mode", json={"days": 2}).status_code == 200   # trial = Plus
     _set_plan(db, "Kaarten A", "basic")
     assert shop.post("/api/simple/release-mode", json={"days": 2}).status_code == 403
     assert shop.post("/api/simple/release-mode", json={"days": 0}).status_code == 200   # switching off is fine
     r = shop.post("/api/whatnot/connect", json={"token": "wn_pat_tk_abcdefghijkl"})
-    assert r.status_code == 403 and "Pro" in r.json()["detail"]
+    assert r.status_code == 403 and "Plus" in r.json()["detail"]
+    _set_plan(db, "Kaarten A", "max")
+    assert shop.post("/api/simple/release-mode", json={"days": 2}).status_code == 200
 
 
-def test_basic_follows_at_most_25_products(auth_client, signup_on, db):
-    shop = _signup("Kaarten A", "a@example.com")
-    _set_plan(db, "Kaarten A", "basic")
+def _shop_with_products(db, count: int) -> tuple[int, list[int]]:
     with scoped(db, None):
         s = Shop(name="Winkel", website="https://winkel.example", country="NL")
         db.add(s)
-        products = [Product(name=f"Box {i}", language="EN") for i in range(26)]
+        products = [Product(name=f"Box {i}", language="EN") for i in range(count)]
         db.add_all(products)
         db.commit()
-        sid, pids = s.id, [p.id for p in products]
+        return s.id, [p.id for p in products]
+
+
+def test_basic_follows_at_most_25_links(auth_client, signup_on, db):
+    shop = _signup("Kaarten A", "a@example.com")
+    _set_plan(db, "Kaarten A", "basic")
+    sid, pids = _shop_with_products(db, 26)
     for pid in pids[:25]:
         assert shop.post(f"/api/products/{pid}/watchlists", json={"shop_id": sid}).status_code == 201
     r = shop.post(f"/api/products/{pids[25]}/watchlists", json={"shop_id": sid})
-    assert r.status_code == 403
+    assert r.status_code == 403 and "Plus of Max" in r.json()["detail"]
     usage = shop.get("/api/billing").json()
     assert usage["usage"]["watches"] == 25 and usage["limits"]["watches"] == 25
+
+
+def test_plus_stops_at_its_limit_and_max_does_not(auth_client, signup_on, db):
+    shop = _signup("Kaarten A", "a@example.com")
+    sid, pids = _shop_with_products(db, 252)
+    wid = _set_plan(db, "Kaarten A", "pro").id
+    with scoped(db, wid):
+        db.add_all([ProductWatchlist(product_id=pid, shop_id=sid) for pid in pids[:250]])
+        db.commit()
+    r = shop.post(f"/api/products/{pids[250]}/watchlists", json={"shop_id": sid})
+    assert r.status_code == 403 and "kies Max" in r.json()["detail"]
+    _set_plan(db, "Kaarten A", "max")
+    for pid in pids[250:]:
+        assert shop.post(f"/api/products/{pid}/watchlists", json={"shop_id": sid}).status_code == 201
+    data = shop.get("/api/billing").json()
+    assert data["usage"]["watches"] == 252 and data["limits"]["watches"] is None
+
+
+def test_release_does_not_go_over_the_plan(auth_client, signup_on, db):
+    """Links that are off don't count, so a release may not switch on more than the plan allows."""
+    _signup("Kaarten A", "a@example.com")
+    wid = _set_plan(db, "Kaarten A", "basic").id
+    sid, pids = _shop_with_products(db, 30)
+    with scoped(db, None):
+        pset = PokemonSet(name="Nieuwe set", code="NIEUW", language="EN", region="EU")
+        db.add(pset)
+        db.flush()
+        for p in db.query(Product).filter(Product.id.in_(pids)):
+            p.set_id, p.monitor_on_release = pset.id, True
+        db.commit()
+    with scoped(db, wid):
+        db.add_all([ProductWatchlist(product_id=pid, shop_id=sid, is_active=i < 3) for i, pid in enumerate(pids)])
+        db.commit()
+        releases.activate(db, releases.ensure_schedule(db, pset))
+        assert db.query(ProductWatchlist).filter(ProductWatchlist.is_active).count() == 25
+
+
+def test_max_can_be_bought(db, monkeypatch):
+    sent = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(req.content))
+        return httpx.Response(201, json={"_links": {"checkout": {"href": "https://pay.example/1"}}})
+
+    client = httpx.Client(base_url="https://api.mollie.test/v2", transport=httpx.MockTransport(handler))
+    billing.start_checkout(Workspace(id=3, name="x", billing_customer_id="cst_1", discount_pct=0), "max", None, client)
+    assert sent["amount"] == {"currency": "EUR", "value": "50.00"} and sent["metadata"]["plan"] == "max"
+    assert "Max" in sent["description"]
 
 
 def test_platform_workspace_has_no_limits(auth_client):
