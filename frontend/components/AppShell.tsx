@@ -3,67 +3,16 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Compass, Crosshair, HelpCircle, LogOut, Menu, X } from "lucide-react";
+import { Compass, HelpCircle, LogOut, Menu, X } from "lucide-react";
 import { ActionErrors } from "@/components/ActionErrors";
 import { useAuth } from "@/components/AuthProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { NAV_ITEMS, SIMPLE_NAV } from "@/lib/navigation";
+import { ContactButton } from "@/components/ContactButton";
+import { Sidebar } from "@/components/Sidebar";
 import { LegalLinks, TermsGate } from "@/components/TermsGate";
 import { OnboardingTour, tourSeen } from "@/components/OnboardingTour";
 import { helpHref, preferredLang } from "@/lib/lang";
 import { SecurityNotice } from "@/components/security/SecurityNotice";
-
-function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simple: boolean; admin: boolean }) {
-  const pathname = usePathname();
-  const items = (simple ? SIMPLE_NAV : NAV_ITEMS).filter((i) => (admin ? !i.customerOnly : !i.adminOnly));
-  const built = items.filter((i) => i.built);
-  const coming = items.filter((i) => !i.built);
-  return (
-    <nav className="flex h-full flex-col gap-6 overflow-y-auto p-4" aria-label="Main">
-      <div className="flex items-center gap-2 px-2">
-        <Crosshair className="text-blue-600 dark:text-blue-400" size={22} aria-hidden />
-        <div>
-          <div className="text-sm font-bold leading-tight">LootTracker</div>
-          <div className="text-[11px] text-zinc-500">{simple ? "Simpele modus" : "TCG-voorraad en winst"}</div>
-        </div>
-      </div>
-      <ul className="space-y-1">
-        {built.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href;
-          return (
-            <li key={href}>
-              <Link
-                href={href}
-                data-tour={href}
-                onClick={onNavigate}
-                aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-3 rounded-md px-2 py-2 text-sm ${
-                  active
-                    ? "bg-blue-50 font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
-                    : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                }`}
-              >
-                <Icon size={17} aria-hidden /> {label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      {coming.length > 0 && <div>
-        <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Coming next</div>
-        <ul className="space-y-0.5">
-          {coming.map(({ href, label, icon: Icon, phase }) => (
-            <li key={href} className="flex items-center gap-3 px-2 py-1.5 text-sm text-zinc-400 dark:text-zinc-600">
-              <Icon size={15} aria-hidden />
-              <span className="flex-1">{label}</span>
-              <span className="text-[10px]">P{phase}</span>
-            </li>
-          ))}
-        </ul>
-      </div>}
-    </nav>
-  );
-}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { status, error, logout } = useAuth();
@@ -71,6 +20,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [tourTarget, setTourTarget] = useState<string | null>(null); // menu item the tour points at
   const [helpLink, setHelpLink] = useState("/help");
   const simple = Boolean(status?.simple_mode);
   const admin = Boolean(status?.is_platform_admin);
@@ -113,7 +63,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen">
       <aside className="hidden w-64 shrink-0 border-r border-zinc-200 bg-white lg:block dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="sticky top-0 h-screen"><Sidebar simple={simple} admin={admin} /></div>
+        <div className="sticky top-0 h-screen"><Sidebar simple={simple} admin={admin} reveal={tourTarget} /></div>
       </aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
@@ -148,6 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <HelpCircle size={16} aria-hidden /> <span className="hidden sm:inline">Help</span>
             </Link>
           </div>
+          {status.support_email && <ContactButton email={status.support_email} />}
           <ThemeToggle />
           <button
             onClick={() => void logout()} title="Log out"
@@ -164,7 +115,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </footer>
       </div>
       <ActionErrors />
-      {tourOpen && user && <OnboardingTour user={user} simple={simple} onClose={() => setTourOpen(false)} />}
+      {tourOpen && user && <OnboardingTour user={user} simple={simple} revealed={tourTarget} onTarget={setTourTarget}
+        onClose={() => { setTourOpen(false); setTourTarget(null); }} />}
     </div>
   );
 }

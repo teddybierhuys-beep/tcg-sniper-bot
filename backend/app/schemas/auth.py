@@ -29,6 +29,7 @@ class AuthStatus(BaseModel):
     two_step_enabled: bool = False      # two-step verification (authenticator code) is on
     needs_terms: bool = False          # must agree to the (new) terms before using the app
     terms_version: str | None = None
+    support_email: str | None = None    # address behind the Contact button; none = no button
 
 
 EMAIL = r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$"

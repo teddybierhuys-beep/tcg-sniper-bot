@@ -9,7 +9,7 @@ def test_setup_required_on_empty_database(client):
     assert client.get("/api/auth/status").json() == {
         "setup_required": True, "authenticated": False, "username": None, "is_owner": False, "simple_mode": False,
         "workspace_name": None, "is_platform_admin": False, "has_access": True, "signup_enabled": False,
-        "two_step_enabled": False, "needs_terms": False, "terms_version": None}
+        "two_step_enabled": False, "needs_terms": False, "terms_version": None, "support_email": None}
 
 
 def test_setup_creates_account_once(client):
@@ -64,3 +64,12 @@ def test_change_password(auth_client):
     assert auth_client.post("/api/auth/login", json={"username": "trainer", "password": PASSWORD}).status_code == 401
     assert auth_client.post("/api/auth/login",
                             json={"username": "trainer", "password": "another-long-password"}).status_code == 200
+
+
+def test_contact_address_comes_from_the_settings(client, monkeypatch):
+    """The Contact button shows SUPPORT_EMAIL; without it there is no address (and no button)."""
+    from app.core.config import get_settings
+    client.post("/api/auth/setup", json={"username": "trainer", "password": PASSWORD})
+    assert client.get("/api/auth/status").json()["support_email"] is None
+    monkeypatch.setattr(get_settings(), "support_email", " hulp@example.com ")
+    assert client.get("/api/auth/status").json()["support_email"] == "hulp@example.com"

@@ -137,7 +137,7 @@ const NL: HelpContent = {
     {
       id: "alles",
       title: "9. Alle functies (volledige modus)",
-      intro: "Staat de simpele modus uit, dan zie je meer onderdelen in het menu. De belangrijkste:",
+      intro: "Staat de simpele modus uit, dan zie je meer onderdelen in het menu. Ze staan in groepen: klik op een groep om hem te openen. De belangrijkste:",
       steps: [
         "Product Manager en Set Manager: al je producten en sets, met je doelprijs en maximumprijs.",
         "Release Planner: zet producten klaar voor een nieuwe set. Op de releasedag begint het volgen vanzelf.",
@@ -280,7 +280,7 @@ const EN: HelpContent = {
     {
       id: "all",
       title: "9. All features (full mode)",
-      intro: "With simple mode off you see more sections in the menu. The main ones:",
+      intro: "With simple mode off you see more sections in the menu. They are in groups: click a group to open it. The main ones:",
       steps: [
         "Product Manager and Set Manager: all your products and sets, with target and maximum price.",
         "Release Planner: prepare products for a new set. Tracking starts by itself on release day.",
@@ -423,7 +423,7 @@ const DE: HelpContent = {
     {
       id: "alles",
       title: "9. Alle Funktionen (voller Modus)",
-      intro: "Ist der einfache Modus aus, siehst du mehr Bereiche im Menü. Die wichtigsten:",
+      intro: "Ist der einfache Modus aus, siehst du mehr Bereiche im Menü. Sie stehen in Gruppen: Klicke auf eine Gruppe, um sie zu öffnen. Die wichtigsten:",
       steps: [
         "Product Manager und Set Manager: alle Produkte und Sets mit Ziel- und Höchstpreis.",
         "Release Planner: Produkte für ein neues Set vorbereiten. Am Erscheinungstag startet die Beobachtung von selbst.",
