@@ -35,7 +35,7 @@ def owner(auth_client):
 def _signup(name: str, email: str) -> TestClient:
     c = TestClient(app)
     r = c.post("/api/auth/signup", json={"business_name": name, "email": email, "password": PASSWORD,
-                                         "accept_terms": True})
+                                         "accept_terms": True, "business_use": True})
     assert r.status_code == 201, r.text
     return c
 
@@ -57,13 +57,14 @@ def _product(db) -> int:
 
 def test_signup_is_off_by_default(owner):
     r = TestClient(app).post("/api/auth/signup", json={"business_name": "XY", "email": "x@example.com",
-                                                       "password": PASSWORD, "accept_terms": True})
+                                                       "password": PASSWORD, "accept_terms": True, "business_use": True})
     assert r.status_code == 403
 
 
 def test_signup_needs_terms_and_unique_email(owner, signup_on):
     c = TestClient(app)
-    body = {"business_name": "Kaarten A", "email": "a@example.com", "password": PASSWORD, "accept_terms": False}
+    body = {"business_name": "Kaarten A", "email": "a@example.com", "password": PASSWORD, "accept_terms": False,
+            "business_use": True}
     assert c.post("/api/auth/signup", json=body).status_code == 422
     _signup("Kaarten A", "a@example.com")
     body["accept_terms"] = True

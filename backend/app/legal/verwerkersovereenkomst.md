@@ -1,8 +1,6 @@
 # Verwerkersovereenkomst
 
-> CONCEPT. Laat deze tekst nakijken door een jurist voordat je klanten laat betalen. Vul alles tussen [haken] in.
-
-Deze overeenkomst hoort bij de algemene voorwaarden van TCG Sniper. Ze geldt tussen de klant ("verwerkingsverantwoordelijke") en [BEDRIJFSNAAM] ("verwerker").
+Deze overeenkomst hoort bij de algemene voorwaarden van LootTracker. Ze geldt tussen de klant ("verwerkingsverantwoordelijke") en {{NAAM}} ("verwerker").
 
 ## 1. Onderwerp
 
@@ -18,7 +16,7 @@ De klant bewaart in de app gegevens van zijn eigen kopers en leveranciers, bijvo
 
 ## 3. Subverwerkers
 
-De klant geeft toestemming voor deze subverwerkers: Render (hosting, Frankfurt), [E-MAILDIENST] en, alleen bij gebruik van de AI-analist, Anthropic. Nieuwe subverwerkers meldt de verwerker minstens 30 dagen van tevoren; de klant mag dan bezwaar maken of opzeggen.
+De klant geeft toestemming voor deze subverwerkers: Render (hosting, Frankfurt), Resend (e-mails) en, alleen bij gebruik van de AI-analist, Anthropic. Nieuwe subverwerkers meldt de verwerker minstens 30 dagen van tevoren; de klant mag dan bezwaar maken of opzeggen.
 
 ## 4. Doorgifte buiten de EU
 
@@ -26,10 +24,8 @@ Gegevens worden opgeslagen in de EU. Doorgifte buiten de EU (zoals bij de AI-ana
 
 ## 5. Einde
 
-Bij het verwijderen van het account worden alle gegevens van de klant direct gewist, en uit back-ups uiterlijk na [30] dagen. De klant kan vooraf alles downloaden.
+Bij het verwijderen van het account worden alle gegevens van de klant direct gewist, en uit back-ups uiterlijk na 30 dagen. De klant kan vooraf alles downloaden.
 
 ## 6. Controle
 
 De verwerker geeft de klant op verzoek de informatie die nodig is om na te gaan of deze overeenkomst wordt nageleefd.
-
-Versie: concept, december 2026.

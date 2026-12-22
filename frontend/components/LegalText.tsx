@@ -6,19 +6,27 @@ import { api } from "@/lib/api";
 
 /** Shows one of the legal texts (written as simple Markdown on the server). */
 export function LegalText({ name }: { name: "voorwaarden" | "privacy" | "verwerkersovereenkomst" }) {
-  const [md, setMd] = useState<string | null>(null);
+  const [doc, setDoc] = useState<{ markdown: string; draft: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api<{ markdown: string }>(`/api/legal/${name}`).then((r) => setMd(r.markdown)).catch((e: Error) => setError(e.message));
+    api<{ markdown: string; draft: boolean }>(`/api/legal/${name}`).then(setDoc).catch((e: Error) => setError(e.message));
   }, [name]);
 
   return (
     <div className="mx-auto max-w-2xl space-y-3 p-6 text-sm leading-relaxed">
-      <Link href="/login" className="text-blue-600 hover:underline dark:text-blue-400">← Terug</Link>
+      <div className="flex justify-between gap-4 print:hidden">
+        <Link href="/login" className="text-blue-600 hover:underline dark:text-blue-400">← Terug</Link>
+        <button type="button" onClick={() => window.print()} className="text-blue-600 hover:underline dark:text-blue-400">Opslaan als PDF of printen</button>
+      </div>
+      {doc?.draft && (
+        <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          Dit is nog een concept: de bedrijfsgegevens worden nog ingevuld.
+        </p>
+      )}
       {error && <p className="text-red-600">{error}</p>}
-      {md === null && !error && <p className="text-zinc-500">Laden…</p>}
-      {md && render(md)}
+      {doc === null && !error && <p className="text-zinc-500">Laden…</p>}
+      {doc && render(doc.markdown)}
     </div>
   );
 }

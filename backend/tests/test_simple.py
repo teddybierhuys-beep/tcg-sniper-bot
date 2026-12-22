@@ -29,6 +29,7 @@ def test_owner_adds_second_login_with_simple_mode(auth_client, client):
     assert client.post("/api/auth/login", json={"username": "broer", "password": PASSWORD}).status_code == 200
     me = client.get("/api/auth/status").json()
     assert me["username"] == "broer" and me["simple_mode"] and not me["is_owner"]
+    assert client.post("/api/auth/accept-terms", json={"version": me["terms_version"], "accept": True}).status_code == 200
     # The second login sees the same data, but cannot manage logins.
     assert client.get("/api/simple/home").status_code == 200
     assert client.post("/api/team/users", json={"username": "x-user", "password": PASSWORD}).status_code == 403

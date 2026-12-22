@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_platform_admin
 from app.database.session import get_db
 from app.database.tenancy import scoped
-from app.models import PurchaseHistory, SaleRecord, User, UserSession, WhatnotConnection, Workspace
-from app.services import billing
+from app.models import PurchaseHistory, SaleRecord, TermsAcceptance, User, UserSession, WhatnotConnection, Workspace
+from app.services import billing, terms
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_platform_admin)])
 
@@ -34,13 +34,19 @@ def workspaces(db: Session = Depends(get_db)):
                                      .join(UserSession, UserSession.user_id == User.id).group_by(User.workspace_id)).all())
         owners = dict(db.execute(select(User.workspace_id, func.coalesce(User.email, User.username))
                                  .where(User.is_owner.is_(True)).order_by(User.id.desc())).all())
+        agreed = {wid: (version, at) for wid, version, at in db.execute(   # latest agreement by the owner
+            select(TermsAcceptance.workspace_id, TermsAcceptance.version, TermsAcceptance.accepted_at)
+            .join(User, User.id == TermsAcceptance.user_id).where(User.is_owner.is_(True))
+            .order_by(TermsAcceptance.accepted_at)).all()}
         rows = db.scalars(select(Workspace).order_by(Workspace.id)).all()
-        return {"billing_enabled": billing.billing_enabled(), "workspaces": [{
+        return {"billing_enabled": billing.billing_enabled(), "legal_missing": terms.missing_details(),
+                "terms_version": terms.TERMS_VERSION, "workspaces": [{
             "id": w.id, "name": w.name, "owner": owners.get(w.id), "is_platform": w.is_platform, "plan": w.plan,
             "status": w.status, "has_access": billing.has_access(w), "created_at": _iso(w.created_at),
             "trial_ends_at": _iso(w.trial_ends_at), "paid_until": _iso(w.paid_until),
             "users": users.get(w.id, 0), "purchases": lots.get(w.id, 0), "sales": sales.get(w.id, 0),
             "whatnot_connected": w.id in whatnot, "last_login_at": _iso(last_login.get(w.id)),
+            "terms_version": agreed.get(w.id, (None, None))[0], "terms_accepted_at": _iso(agreed.get(w.id, (None, None))[1]),
             "ai": billing.ai_allowance(w),
         } for w in rows]}
 
