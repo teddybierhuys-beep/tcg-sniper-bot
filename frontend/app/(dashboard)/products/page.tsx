@@ -106,7 +106,7 @@ export default function ProductsPage() {
       />
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-        <Input label="" aria-label="Search" placeholder="Search name, EAN or code…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input label="" aria-label="Search" placeholder="Name, EAN or describe it…" maxLength={100} value={q} onChange={(e) => setQ(e.target.value)} />
         <Select aria-label="Filter by set" value={setFilter} onChange={(e) => setSetFilter(e.target.value)}>
           <option value="">All sets</option>
           {sets?.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.language})</option>)}
@@ -128,7 +128,9 @@ export default function ProductsPage() {
 
       {error && <Alert>{error}</Alert>}
       {msg && <Alert>{msg}</Alert>}
-      {products && products.length === 0 && <EmptyState>No products match. Click “New product” to add one.</EmptyState>}
+      {products && products.length === 0 && <EmptyState>
+        No products match. {search ? "Try other words, such as the set, the Pokémon or the type of box, or click" : "Click"} “New product” to add one.
+      </EmptyState>}
       {products && products.length > 0 && (
         <Table>
           <thead>
