@@ -26,6 +26,7 @@ class AuthStatus(BaseModel):
     is_platform_admin: bool = False
     has_access: bool = True
     signup_enabled: bool = False
+    two_step_enabled: bool = False      # two-step verification (authenticator code) is on
     needs_terms: bool = False          # must agree to the (new) terms before using the app
     terms_version: str | None = None
 
@@ -58,3 +59,21 @@ class UseLinkRequest(BaseModel):
 class OwnerResetRequest(BaseModel):
     code: str = Field(max_length=200)
     new_password: str = Field(min_length=10, max_length=200)
+
+
+class TwoStepLogin(BaseModel):
+    ticket: str = Field(max_length=500)   # from the password step
+    code: str = Field(max_length=40)      # 6-digit authenticator code or a recovery code
+
+
+class PasswordConfirm(BaseModel):
+    password: str = Field(max_length=200)
+
+
+class CodeConfirm(BaseModel):
+    code: str = Field(max_length=40)
+
+
+class PasswordAndCode(BaseModel):
+    password: str = Field(max_length=200)
+    code: str = Field(max_length=40)

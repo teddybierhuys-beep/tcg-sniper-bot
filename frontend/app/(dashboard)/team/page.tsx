@@ -5,10 +5,11 @@ import { useAuth } from "@/components/AuthProvider";
 import { Alert, Badge, Button, Card, Checkbox, Input, PageHeader, Table } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { TwoStepCard } from "@/components/security/TwoStepCard";
 
 type Account = {
   id: number; username: string; is_owner: boolean; simple_mode: boolean; telegram_chat_id: string | null; is_me: boolean;
-  password_set: boolean;
+  password_set: boolean; two_step_enabled: boolean;
 };
 type WithLink = Account & { link_code: string; link_expires_at: string };
 
@@ -139,6 +140,7 @@ function AccountRow({ a, owner, onDone }: { a: Account; owner: boolean; onDone: 
       <td>
         {a.username} {a.is_me && <Badge tone="blue">jij</Badge>} {a.is_owner && <Badge>eigenaar</Badge>}
         {!a.password_set && <Badge tone="amber" title="Heeft de link nog niet gebruikt">wacht op wachtwoord</Badge>}
+        {a.two_step_enabled && <Badge tone="green" title="Logt in met wachtwoord en een code uit een app">tweestap aan</Badge>}
       </td>
       <td>{a.simple_mode ? "Simpel" : "Alles"}</td>
       <td>{a.telegram_chat_id ? <Badge tone="green">gekoppeld</Badge> : <Badge>nee</Badge>}</td>
@@ -149,6 +151,12 @@ function AccountRow({ a, owner, onDone }: { a: Account; owner: boolean; onDone: 
               setLink(await api<WithLink>(`/api/team/users/${a.id}/link`, { method: "POST" }));
               return "Nieuwe link gemaakt. Oude links werken niet meer.";
             })}>Nieuwe inloglink</Button>
+            {a.two_step_enabled && <Button variant="secondary" disabled={busy} title="Als de telefoon en de herstelcodes kwijt zijn" onClick={() => void run(async () => {
+              if (!window.confirm(`Tweestapsverificatie van ${a.username} uitzetten? Doe dit alleen als je zeker weet dat ${a.username} het zelf vraagt.`)) return "Niets veranderd.";
+              await api(`/api/team/users/${a.id}/two-step`, { method: "DELETE" });
+              await onDone();
+              return `Tweestapsverificatie van ${a.username} staat uit. ${a.username} kan hem zelf weer aanzetten.`;
+            })}>Tweestap uitzetten</Button>}
             <Button variant="danger" disabled={busy} onClick={() => void run(async () => {
               if (!window.confirm(`Login van ${a.username} verwijderen?`)) return "Niet verwijderd.";
               await api(`/api/team/users/${a.id}`, { method: "DELETE" });
@@ -178,6 +186,7 @@ export default function TeamPage() {
       <PageHeader title="Team & logins" description="Iedereen met een login ziet dezelfde gegevens. Ieder kiest zelf simpele modus en een eigen Telegram-chat voor meldingen." />
       {error && <Alert>{error}</Alert>}
       {me && <MyAccount key={`${me.id}-${me.telegram_chat_id}-${me.simple_mode}`} me={me} onDone={done} />}
+      {me && <TwoStepCard />}
       {owner && <AddAccount onDone={done} />}
       {data && (
         <Table>

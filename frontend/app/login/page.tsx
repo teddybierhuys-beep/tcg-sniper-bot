@@ -7,6 +7,7 @@ import { Crosshair } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { Alert, Button, Input } from "@/components/ui";
 import { api } from "@/lib/api";
+import { TwoStepCodeForm } from "@/components/security/TwoStepCodeForm";
 
 export default function LoginPage() {
   const { status, error: backendError, refresh } = useAuth();
@@ -16,6 +17,7 @@ export default function LoginPage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [ticket, setTicket] = useState<string | null>(null);   // password OK, waiting for the 2-step code
   const setup = status?.setup_required ?? false;
 
   useEffect(() => {
@@ -31,16 +33,37 @@ export default function LoginPage() {
     }
     setBusy(true);
     try {
-      await api(setup ? "/api/auth/setup" : "/api/auth/login", {
+      const r = await api<{ two_step_required?: boolean; ticket?: string }>(setup ? "/api/auth/setup" : "/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ username, password }),
       });
+      if (r.two_step_required && r.ticket) {
+        setTicket(r.ticket);
+        setPassword("");
+        return;
+      }
+      setPassword("");
+      setConfirm("");
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Er ging iets mis");
     } finally {
       setBusy(false);
     }
+  }
+
+  if (ticket) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <div className="w-full max-w-sm space-y-4 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="flex items-center gap-2">
+            <Crosshair className="text-blue-600 dark:text-blue-400" aria-hidden />
+            <h1 className="text-lg font-bold">LootTracker</h1>
+          </div>
+          <TwoStepCodeForm ticket={ticket} onDone={async () => { await refresh(); setTicket(null); }} onCancel={() => setTicket(null)} />
+        </div>
+      </div>
+    );
   }
 
   return (

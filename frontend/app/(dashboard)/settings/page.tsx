@@ -1,6 +1,7 @@
 "use client";
 
 import { TelegramCard } from "@/components/intel/TelegramCard";
+import { TwoStepCard } from "@/components/security/TwoStepCard";
 
 import { useEffect, useState } from "react";
 import { Alert, Button, Card, Input } from "@/components/ui";
@@ -85,6 +86,8 @@ export default function SettingsPage() {
           <Button type="submit" disabled={busy}>Change password</Button>
         </form>
       </Card>
+
+      <TwoStepCard />
 
       <TelegramCard />
 

@@ -30,10 +30,15 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _fernet() -> Fernet:
+def fernet_for(purpose: str) -> Fernet:
+    """An encryption key derived from SECRET_KEY, different for every purpose."""
     from app.core.config import get_settings
-    key = hashlib.sha256(("stored-secrets:" + get_settings().secret_key).encode("utf-8")).digest()
+    key = hashlib.sha256((purpose + ":" + get_settings().secret_key).encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(key))
+
+
+def _fernet() -> Fernet:
+    return fernet_for("stored-secrets")
 
 
 def encrypt_secret(value: str) -> str:

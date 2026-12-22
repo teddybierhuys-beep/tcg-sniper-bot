@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint, false
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.workspace import TenantScoped
@@ -23,6 +23,15 @@ class User(TenantScoped, TimestampMixin, Base):
     simple_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     # Personal Telegram chat: this person also receives the shop alerts.
     telegram_chat_id: Mapped[str | None] = mapped_column(String(64))
+    # Wrong passwords/codes in a row; at login_max_failures the account is locked until locked_until.
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Two-step verification: the authenticator key (encrypted with SECRET_KEY), whether it is on,
+    # the last time step used (a code works only once) and hashes of the unused recovery codes (JSON).
+    totp_secret: Mapped[str | None] = mapped_column(String(255))
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    totp_last_step: Mapped[int | None] = mapped_column(Integer)
+    recovery_codes: Mapped[str | None] = mapped_column(Text)
 
     workspace = relationship("Workspace")
 

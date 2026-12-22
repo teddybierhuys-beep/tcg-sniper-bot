@@ -7,7 +7,27 @@ What the app protects and how. Checked in Phase 8; the tests in
 - One private account. Passwords are hashed with bcrypt and never returned by the API.
 - Sessions use a random token. Only its SHA-256 hash is stored in the database.
 - The session cookie is `HttpOnly` and `SameSite=Lax`. In production it is also `Secure`.
-- Login is rate-limited (5 attempts per minute); other routes have a general limit.
+- Login is rate-limited (5 attempts per minute per visitor); other routes have a general limit.
+  On Render every request reaches the app through Cloudflare and Render's proxy, so the visitor
+  is recognised by the `True-Client-IP` header that Cloudflare sets (setting `CLIENT_IP_HEADER`;
+  empty = the connection's own address). Without it all visitors shared one counter. When the app
+  runs somewhere without such a proxy, set `CLIENT_IP_HEADER=` (empty), because visitors could
+  otherwise make up the header themselves.
+- Account lock: after 10 wrong passwords or codes in a row (from any address) the account is locked
+  for 15 minutes (`LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`). The owner can lift it for a team
+  member (Team & logins: "Tweestap uitzetten"); the app owner with `OWNER_RESET_CODE`.
+
+## Two-step verification
+- Optional for every login, switched on in Settings (or "Mijn account" in simple mode) with an
+  authenticator app (TOTP, RFC 6238: Google/Microsoft Authenticator, 1Password, ...). Owners who
+  haven't switched it on see a reminder bar.
+- The key is stored encrypted with `SECRET_KEY`; a code works only once.
+- After the password the API returns a short-lived (5 minutes) encrypted ticket instead of a
+  session; the session only starts after a correct code. One-time "choose your password" links
+  and "forgot password" e-mails also still ask for the code.
+- Never locked out for good: 10 one-time recovery codes (only their hashes are stored); the
+  owner of a business can switch it off for a team member; `OWNER_RESET_CODE` switches it off
+  for the app owner.
 - Every `/api` route except `/api/health` and the login routes returns 401 without a login.
   A test walks the full route list, so a new route without protection fails the tests.
 
@@ -22,8 +42,10 @@ What the app protects and how. Checked in Phase 8; the tests in
   `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cache-Control: no-store`, and a
   strict `Content-Security-Policy` (`default-src 'none'`).
 - In production: `Strict-Transport-Security` (HTTPS only).
-- Frontend pages: the same basic headers from `next.config.ts`. A full Content-Security-Policy
-  is not set yet because the inline theme script would need a per-request nonce.
+- Frontend pages: the same basic headers from `next.config.ts`, plus a Content-Security-Policy:
+  scripts, styles, fonts and data requests only from the app itself, no plugins, no framing, forms
+  only post to the app. Inline scripts are still allowed (`'unsafe-inline'`): Next.js and the theme
+  script need them and the pages are pre-rendered, which rules out per-request nonces.
 
 ## Production start-up checks
 With `ENVIRONMENT=production` the backend **refuses to start** unless:
