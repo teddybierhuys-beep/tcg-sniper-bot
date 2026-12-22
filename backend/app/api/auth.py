@@ -1,6 +1,5 @@
 import hmac
 import logging
-import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
@@ -19,6 +18,7 @@ from app.models import LoginLink, User, UserSession, Workspace
 from app.schemas.auth import (
     AcceptTermsRequest, AuthStatus, ChangePasswordRequest, CodeConfirm, Credentials, ForgotPasswordRequest,
     LoginRequest, OwnerResetRequest, PasswordAndCode, PasswordConfirm, SignupRequest, TwoStepLogin, UseLinkRequest,
+    login_name,
 )
 from app.services import mail, plans, terms, two_step, waitlist
 from app.services.billing import has_access
@@ -148,7 +148,7 @@ def setup(request: Request, body: Credentials, response: Response, db: Session =
     user = User(username=body.username, password_hash=hash_password(body.password), is_owner=True, workspace_id=ws.id)
     db.add(user)
     db.commit()
-    log.info("Account created for %s", user.username)
+    log.info("Account created for user %s", user.id)
     _start_session(db, user, response)
     return {"username": user.username}
 
@@ -169,7 +169,7 @@ def signup(request: Request, body: SignupRequest, response: Response, db: Sessio
     if db.scalar(select(User.id).where(or_(func.lower(User.email) == email, func.lower(User.username) == email))):
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Er bestaat al een account met dit e-mailadres. Log in of gebruik 'Wachtwoord vergeten'.")
-    username = email if len(email) <= 64 else f"{email.split('@')[0][:50]}-{secrets.token_hex(3)}"
+    username = login_name(email)
     ws = _new_workspace(db, body.business_name.strip())
     user = User(username=username, email=email, password_hash=hash_password(body.password), is_owner=True,
                 simple_mode=True, workspace_id=ws.id)
@@ -288,7 +288,7 @@ def use_link(request: Request, body: UseLinkRequest, response: Response, db: Ses
     user.password_hash = hash_password(body.new_password)
     drop_access(db, user)   # also uses up the link
     db.commit()
-    log.info("Password chosen via one-time link for %s", user.username)
+    log.info("Password chosen via one-time link for user %s", user.id)
     return _finish_login(db, user, response)
 
 
@@ -358,7 +358,7 @@ def two_step_enable(request: Request, body: CodeConfirm, user: User = Depends(ge
     user.totp_enabled = True
     codes = two_step.new_recovery_codes(user)
     db.commit()
-    log.info("Two-step verification switched on for %s", user.username)
+    log.info("Two-step verification switched on for user %s", user.id)
     return {"enabled": True, "recovery_codes": codes}
 
 
@@ -373,7 +373,7 @@ def two_step_disable(request: Request, body: PasswordAndCode, user: User = Depen
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Die code klopt niet.")
     two_step.switch_off(user)
     db.commit()
-    log.info("Two-step verification switched off for %s", user.username)
+    log.info("Two-step verification switched off for user %s", user.id)
     return {"enabled": False}
 
 

@@ -105,20 +105,23 @@ LOG_DAYS = 90
 
 def _cleanup_job() -> None:
     """Keep the small database from filling up: remove scanner log lines older than three months, and
-    logins and password links that have expired. Prices and stock history stay."""
+    logins and password links that have expired. Prices and stock history stay. Waiting-list entries are
+    deleted after the period promised in the privacy statement."""
     from datetime import datetime, timedelta, timezone
 
     from sqlalchemy import delete
 
     from app.models import LoginLink, ScannerLog, UserSession
+    from app.services.privacy import purge_old_waitlist
     now = datetime.now(timezone.utc)
     try:
         with SessionLocal() as db:
             removed = [db.execute(delete(model).where(moment < limit)).rowcount for model, moment, limit in (
                 (ScannerLog, ScannerLog.started_at, now - timedelta(days=LOG_DAYS)),
                 (UserSession, UserSession.expires_at, now), (LoginLink, LoginLink.expires_at, now))]
+            removed.append(purge_old_waitlist(db, now))
             db.commit()
-        log.info("Clean-up removed %s old log lines, %s logins and %s links", *removed)
+        log.info("Clean-up removed %s old log lines, %s logins, %s links and %s waiting-list entries", *removed)
     except Exception:
         log.exception("Clean-up job failed")
 

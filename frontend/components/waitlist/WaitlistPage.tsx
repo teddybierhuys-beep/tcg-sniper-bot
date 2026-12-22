@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Check, Copy, Crosshair, Share2 } from "lucide-react";
 import { api } from "@/lib/api";
-import { COUNTRIES, LANG_NAMES, PAGES, PLATFORMS, SALES, T, type Lang } from "./texts";
+import { LeaveWaitlist } from "./LeaveWaitlist";
+import { COUNTRIES, LANG_NAMES, PAGES, PLATFORMS, PRIVACY, SALES, T, type Lang } from "./texts";
 
 type Stats = {
   total: number; founder_places: number; founder_places_left: number; founder_discount_pct: number; founder_free_days: number;
@@ -12,10 +13,11 @@ type Stats = {
 };
 type Status = {
   code: string; position: number; total: number; referrals: number; bonus_days: number; max_bonus_days: number;
-  next_bonus_in: number | null; share_url: string; status_url: string;
+  next_bonus_in: number | null; share_url: string; status_url: string; confirmed: boolean;
 };
 
 const STORE_KEY = "loottracker_waitlist_code";
+const REMOVE_KEY = "loottracker_waitlist_remove";   // lets this browser take its own entry off the list
 const box = "rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900";
 const field = "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950";
 
@@ -32,21 +34,42 @@ export function WaitlistPage({ lang }: { lang: Lang }) {
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ kind: "error" | "info"; text: string } | null>(null);
+  const [removeToken, setRemoveToken] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);   // opened through the "remove me" link in an e-mail
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     api<Stats>("/api/waitlist/stats").then(setStats).catch(() => undefined);
     const q = new URLSearchParams(window.location.search);
-    const code = q.get("code") ?? window.localStorage.getItem(STORE_KEY);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- read the referral code from the link once
+    const own = window.localStorage.getItem(STORE_KEY);
+    const code = q.get("code") ?? own;
+    // Links in our e-mails: #confirm=... and #remove=... (after the #, so they never reach a server log).
+    const [purpose, token] = window.location.hash.slice(1).split("=");
+    if (token) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (purpose === "confirm" && token) {
+      api<Status>("/api/waitlist/confirm", { method: "POST", body: JSON.stringify({ token }) }).then((s) => {
+        setMe(s);
+        window.localStorage.setItem(STORE_KEY, s.code);
+        setMsg({ kind: "info", text: t.confirmed });
+      }).catch(() => setMsg({ kind: "error", text: t.linkInvalid }));
+      return;
+    }
+    if (purpose === "remove" && token) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read the link once
+      setRemoveToken(token);
+      setLeaving(true);
+      return;
+    }
+    if (own && code === own) setRemoveToken(window.localStorage.getItem(REMOVE_KEY));
     setRef(q.get("ref"));
     if (code) {
       api<Status>(`/api/waitlist/me/${encodeURIComponent(code)}`).then((s) => {
         setMe(s);
+        if (s.code !== own) window.localStorage.removeItem(REMOVE_KEY);
         window.localStorage.setItem(STORE_KEY, s.code);
       }).catch(() => window.localStorage.removeItem(STORE_KEY));
     }
-  }, []);
+  }, [t]);
 
   function toggle(p: string) {
     setPlatforms((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]));
@@ -57,7 +80,7 @@ export function WaitlistPage({ lang }: { lang: Lang }) {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await api<{ already: boolean; email_sent: boolean } & Partial<Status>>("/api/waitlist", {
+      const r = await api<{ already: boolean; email_sent: boolean; remove_token?: string } & Partial<Status>>("/api/waitlist", {
         method: "POST",
         body: JSON.stringify({ email, language: lang, country: country && country !== "other" ? country : null, platforms, monthly_sales: sales || null,
           ref, consent }),
@@ -66,12 +89,24 @@ export function WaitlistPage({ lang }: { lang: Lang }) {
       else {
         setMe(r as Status);
         window.localStorage.setItem(STORE_KEY, r.code as string);
+        if (r.remove_token) window.localStorage.setItem(REMOVE_KEY, r.remove_token);
+        setRemoveToken(r.remove_token ?? null);
+        if (r.email_sent) setMsg({ kind: "info", text: t.checkMail });
       }
     } catch {
       setMsg({ kind: "error", text: t.error });
     } finally {
       setBusy(false);
     }
+  }
+
+  function left() {
+    window.localStorage.removeItem(STORE_KEY);
+    window.localStorage.removeItem(REMOVE_KEY);
+    setMe(null);
+    setRemoveToken(null);
+    setLeaving(false);
+    setMsg({ kind: "info", text: t.left });
   }
 
   async function copy() {
@@ -126,8 +161,13 @@ export function WaitlistPage({ lang }: { lang: Lang }) {
           )}
         </section>
 
-        {me ? (
+        {leaving ? (
           <section className={`${box} space-y-4`}>
+            <LeaveWaitlist token={removeToken} open t={t} onLeft={left} />
+          </section>
+        ) : me ? (
+          <section className={`${box} space-y-4`}>
+            {msg && <p role="status" className="rounded-lg bg-blue-50 p-2 text-sm text-blue-800 dark:bg-blue-950 dark:text-blue-200">{msg.text}</p>}
             <div>
               <p className="text-sm text-zinc-500">{t.youAre}</p>
               <p className="text-4xl font-bold">#{me.position} <span className="text-base font-normal text-zinc-500">{t.of(me.total)}</span></p>
@@ -188,7 +228,7 @@ export function WaitlistPage({ lang }: { lang: Lang }) {
             </label>
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1" required />
-              <span>{t.consent} <Link href="/privacy" target="_blank" className="text-blue-600 hover:underline dark:text-blue-400">{t.privacy}</Link></span>
+              <span>{t.consent} <Link href={PRIVACY[lang]} target="_blank" className="text-blue-600 hover:underline dark:text-blue-400">{t.privacy}</Link></span>
             </label>
             {msg && <p role="status" className={msg.kind === "error" ? "text-sm text-red-600" : "text-sm text-blue-700 dark:text-blue-300"}>{msg.text}</p>}
             <button type="submit" disabled={busy || !consent}
@@ -200,8 +240,9 @@ export function WaitlistPage({ lang }: { lang: Lang }) {
       </div>
 
       <footer className="mt-auto space-y-1 text-xs text-zinc-500">
+        {!leaving && <LeaveWaitlist key={removeToken ?? "mail"} token={removeToken} open={false} t={t} onLeft={left} />}
         <p>{t.disclaimer}</p>
-        <p><Link href="/login" className="hover:underline">{t.login}</Link> · <Link href="/privacy" className="hover:underline">{t.privacy}</Link></p>
+        <p><Link href="/login" className="hover:underline">{t.login}</Link> · <Link href={PRIVACY[lang]} className="hover:underline">{t.privacy}</Link></p>
       </footer>
     </div>
   );

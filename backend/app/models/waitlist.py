@@ -22,5 +22,7 @@ class WaitlistEntry(TimestampMixin, Base):
     platforms: Mapped[str | None] = mapped_column(String(200))        # comma-separated keys: whatnot,ebay,...
     monthly_sales: Mapped[str | None] = mapped_column(String(20))     # bucket: lt500 | 500-2000 | 2000-10000 | gt10000
     consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Clicked the link in the confirmation e-mail: proof that the address is really theirs.
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     converted_workspace_id: Mapped[int | None] = mapped_column(ForeignKey("workspaces.id", ondelete="SET NULL"))
     bonus_days_granted: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
