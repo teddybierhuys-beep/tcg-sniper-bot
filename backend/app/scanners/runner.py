@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -18,6 +18,7 @@ from app.models import (
     ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus, UserSettings, Workspace,
 )
 from app.scanners.http import PoliteClient, same_site
+from app.services.billing import has_access
 from app.services.matching import normalize_gtin
 
 log = logging.getLogger(__name__)
@@ -187,7 +188,62 @@ def _record_for(db: Session, owner: int | None, group: list[ProductWatchlist], o
     return events
 
 
-def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: datetime.now(timezone.utc)) -> ShopScanSummary:
+Group = list[ProductWatchlist]   # everyone who follows one product page
+NEVER = datetime.min.replace(tzinfo=timezone.utc)
+TICK = timedelta(minutes=1)      # how often the scheduler looks for work
+
+
+def _last_check(group: Group) -> datetime:
+    return min(_aware(w.last_checked_at) or NEVER for w in group)
+
+
+def _due_at(group: Group, interval: timedelta) -> datetime:
+    last = _last_check(group)
+    return last if last == NEVER else last + interval
+
+
+def fair_turn(groups: list[Group], due: list[Group], platform_ids: set[int], size: int) -> list[Group]:
+    """Which of the `due` pages to read this turn, at most `size`.
+
+    Every business gets one page in turn, its longest unchecked page first, so somebody who follows
+    thousands of pages only uses the time that others leave over. The business that waited longest
+    goes first; with more businesses than places, the others are first next time."""
+    last_turn: dict[int, datetime] = {}
+    for g in groups:
+        for w in g:
+            last_turn[w.workspace_id] = max(last_turn.get(w.workspace_id, NEVER), _aware(w.last_checked_at) or NEVER)
+    queues: dict[int, list[Group]] = {}
+    for g in sorted(due, key=_last_check, reverse=True):   # reversed: pop() takes the oldest
+        for wid in {w.workspace_id for w in g}:
+            queues.setdefault(wid, []).append(g)
+    order = sorted(queues, key=lambda wid: (wid not in platform_ids, last_turn[wid], wid))
+    chosen: dict[int, Group] = {}
+    while len(chosen) < size and any(queues.values()):
+        for wid in order:
+            queue = queues[wid]
+            while queue and id(queue[-1]) in chosen:   # already read for another business
+                queue.pop()
+            if queue and len(chosen) < size:
+                g = queue.pop()
+                chosen[id(g)] = g
+    turn = list(chosen.values())
+
+    # A turn with pages of only one customer says little about the shop: their links may simply be
+    # wrong. Add a page of the app owner (or else of somebody else), so that one customer's mistakes
+    # never make a working shop look broken.
+    who = {w.workspace_id for g in turn for w in g}
+    if len(who) == 1 and not who & platform_ids:
+        others = [g for g in groups if any(w.workspace_id not in who for w in g)]
+        if others:
+            check = min(others, key=lambda g: (not any(w.workspace_id in platform_ids for w in g), _last_check(g)))
+            turn = [check, *turn[:max(size - 1, 1)]]
+    # The app owner's pages first, so a customer's wrong link can never keep them from being checked.
+    return sorted(turn, key=lambda g: not any(w.workspace_id in platform_ids for w in g))
+
+
+def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: datetime.now(timezone.utc),
+              due_only: bool = False) -> ShopScanSummary:
+    """Read one turn of pages at this shop. due_only: skip pages that were checked recently."""
     summary = ShopScanSummary(shop_id=shop.id)
     reason = eligibility(shop)
     if reason or shop.connection_status == ConnectionStatus.paused:
@@ -196,14 +252,26 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
     adapter = build_adapter(shop.adapter_key, client)
     errors: list[str] = []
     # One check per product page, however many businesses watch it.
-    groups: dict[tuple[int, str], list[ProductWatchlist]] = {}
+    by_page: dict[tuple[int, str], Group] = {}
     pages: dict[str, Observation] = {}   # a page that belongs to several products is still read once
-    platform_ids = set(db.scalars(select(Workspace.id).where(Workspace.is_platform)))
+    workspaces = db.scalars(select(Workspace)).all()
+    platform_ids = {ws.id for ws in workspaces if ws.is_platform}
+    with_access = {ws.id for ws in workspaces if has_access(ws)}   # not after a trial or subscription ended
     for watch in scan_targets(db, shop.id):
-        groups.setdefault((watch.product_id, watch.product_url), []).append(watch)
-    # The app owner's pages first, so a customer's wrong link can never keep them from being checked.
-    for group in sorted(groups.values(), key=lambda g: not any(x.workspace_id in platform_ids for x in g)):
+        if watch.workspace_id in with_access:
+            by_page.setdefault((watch.product_id, watch.product_url), []).append(watch)
+    groups = list(by_page.values())
+    start = now_fn()
+    interval = effective_interval(db, shop, start)
+    due = [g for g in groups if not due_only or _due_at(g, interval) <= start + TICK]
+    turn = fair_turn(groups, due, platform_ids, get_settings().scanner_pages_per_turn)
+    turn_ids = {id(g) for g in turn}
+    # When the pages that are not read this turn have to be read (noted now: a failed page resets the session).
+    waiting = [_due_at(g, interval) for g in groups if id(g) not in turn_ids]
+    read_ids: list[int] = []
+    for group in turn:
         w = group[0]
+        read_ids += [x.id for x in group]
         # The log of a business's own product, or of a page only one business follows, is theirs.
         watchers = {x.workspace_id for x in group}
         log_owner = w.product.workspace_id or (None if watchers & platform_ids or len(watchers) > 1 else w.workspace_id)
@@ -263,13 +331,15 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
             db.commit()
 
     now = now_fn()
-    interval = effective_interval(db, shop, now)
+    db.execute(update(ProductWatchlist).where(ProductWatchlist.id.in_(read_ids)).values(last_checked_at=now))
+    # Pages left over? Then this shop gets another turn after the other shops.
+    next_turn = max(now, min([now + interval, *waiting]))
     if summary.succeeded and not summary.blocked:
         shop.consecutive_failures = 0
         shop.connection_status = ConnectionStatus.active
         shop.last_successful_scan_at = now
         shop.last_error = f"{summary.failed} product(s) failed: {errors[0]}" if errors else None
-        shop.next_scan_at = now + interval
+        shop.next_scan_at = next_turn
     elif summary.checked:
         shop.consecutive_failures += 1
         shop.last_error = errors[0] if errors else "Scan failed"
@@ -277,7 +347,7 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
             shop.connection_status = ConnectionStatus.error
         shop.next_scan_at = now + min(interval * (2 ** min(shop.consecutive_failures, 6)), MAX_BACKOFF)
     else:
-        shop.next_scan_at = now + interval  # nothing to scan yet
+        shop.next_scan_at = next_turn  # nothing to scan yet
     db.commit()
     log.info("Scanned shop %s: %s", shop.name, summary)
     return summary
@@ -293,7 +363,7 @@ def scan_due_shops(db: Session, client: PoliteClient, now: datetime | None = Non
         if nxt and nxt > now:
             continue
         try:
-            results.append(scan_shop(db, shop, client))
+            results.append(scan_shop(db, shop, client, due_only=True))
         except Exception:
             db.rollback()
             log.exception("Shop scan crashed: %s", shop.name)

@@ -43,10 +43,18 @@ Basis volgt 25 winkellinks, Plus 250 en Max onbeperkt. Eén winkellink is één 
 alleen links die aanstaan tellen mee. Plus heet in de code en in de instellingen `pro`. De aantallen
 staan in `backend/app/services/plans.py`.
 
-**Snelheid.** De app wacht 10 seconden tussen twee pagina's van dezelfde winkel en leest winkels na
-elkaar. Dat is hooguit 6 pagina's per minuut per winkel, voor alle klanten samen: een ronde langs 250
-pagina's bij één winkel duurt zo'n 42 minuten, langs 1000 pagina's bijna 3 uur. Een pagina die
-meerdere klanten volgen telt één keer.
+**Snelheid.** De app wacht 10 seconden tussen twee pagina's van dezelfde winkel: hooguit 6 pagina's per
+minuut per winkel, voor alle klanten samen. Een pagina die meerdere klanten volgen telt één keer.
+Klanten zijn om de beurt: elk krijgt één pagina, de langst niet bekeken eerst. Wie heel veel volgt,
+gebruikt dus alleen de tijd die anderen overlaten (1000 pagina's bij één winkel duren bijna 3 uur of
+langer). Na 30 pagina's (`SCANNER_PAGES_PER_TURN`) is de volgende winkel aan de beurt. Links van
+klanten zonder lopende proef of abonnement worden niet bekeken.
+
+**Overstappen.** Een betalende klant stapt zelf over op /abonnement. Een groter pakket gaat meteen in,
+na betaling van het prijsverschil voor de rest van de periode. Een kleiner pakket gaat in bij de
+volgende betaling. De betaaldag verandert niet. Zijn er dan te veel links, dan blijven de oudste
+aanstaan en gaat de rest uit (niets wordt verwijderd). Extra logins moet de klant eerst zelf
+verwijderen. Wisselen tussen maand en jaar of van valuta kan alleen door op te zeggen en opnieuw te kiezen.
 
 ## Juridische teksten
 

@@ -28,6 +28,8 @@ class Workspace(TimestampMixin, Base):
     is_platform: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     # trial | basic | pro | max | free (pro = "Plus" on screen; free = never billed, e.g. the platform workspace or a friend)
     plan: Mapped[str] = mapped_column(String(20), default="trial", server_default="trial", nullable=False)
+    # A smaller plan that was chosen: it starts with the next payment (services/billing.py).
+    next_plan: Mapped[str | None] = mapped_column(String(20))
     # active | past_due | cancelled
     status: Mapped[str] = mapped_column(String(20), default="active", server_default="active", nullable=False)
     trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

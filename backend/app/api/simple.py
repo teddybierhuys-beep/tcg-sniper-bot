@@ -303,7 +303,7 @@ def watch_page(body: WatchIn, db: Session = Depends(get_db), user: User = Depend
     if watch is None:
         watch = ProductWatchlist(product_id=product.id, shop_id=shop.id)
         db.add(watch)
-    watch.product_url, watch.is_active = body.url, True
+    watch.product_url, watch.is_active, watch.last_checked_at = body.url, True, None
     if body.max_per_order:
         watch.max_per_order = body.max_per_order
     shop.next_scan_at = None  # check it at the next tick

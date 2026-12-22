@@ -14,6 +14,8 @@ type Billing = {
   prices: Record<Currency, Record<Plan, Record<Interval, { list: number; price: number }>>>;
   currency: Currency; interval: Interval; founder: boolean; discount_pct: number;
   limits: Limits; plan_limits: Record<Plan, Limits>; usage: { logins: number; watches: number };
+  next_plan: Plan | null; period_end: string | null;
+  upgrade_cents: Record<Plan, number> | null;   // null = switching is not possible now; 0 = not a bigger plan
   ai: { limit: number; used: number; left: number | null };
   support_email: string | null; workspace_name: string; is_owner: boolean;
 };
@@ -54,6 +56,7 @@ export default function BillingPage() {
   const [msg, setMsg] = useState<{ kind: "error" | "success" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState<"cancel" | "delete" | null>(null);   // which "are you sure" window is open
+  const [switching, setSwitching] = useState<Plan | null>(null);   // the plan in the "are you sure" window
   const [confirmName, setConfirmName] = useState("");
   const [currency, setCurrency] = useState<Currency | null>(null);   // null = what the account uses now
   const [period, setPeriod] = useState<Interval | null>(null);
@@ -86,6 +89,17 @@ export default function BillingPage() {
     window.location.href = r.checkout_url;   // Mollie's own payment page
   });
 
+  const switchPlan = (plan: Plan) => run(async () => {
+    setSwitching(null);
+    const r = await api<{ checkout_url: string | null }>("/api/billing/switch", { method: "POST", body: JSON.stringify({ plan }) });
+    if (r.checkout_url) {
+      window.location.href = r.checkout_url;
+      return;
+    }
+    await reload();
+    setMsg({ kind: "success", text: "Je overstap is geregeld." });
+  });
+
   const cancel = () => run(async () => {
     setLeaving(null);
     await api("/api/billing/cancel", { method: "POST" });
@@ -112,9 +126,31 @@ export default function BillingPage() {
   if (error) return <Alert>{error}</Alert>;
   if (!data) return <p className="text-sm text-zinc-500">Laden…</p>;
 
-  const cur = currency ?? data.currency;
-  const per = period ?? data.interval;
+  // A running subscription keeps its currency and period.
+  const cur = data.upgrade_cents ? data.currency : currency ?? data.currency;
+  const per = data.upgrade_cents ? data.interval : period ?? data.interval;
   const money = (cents: number) => formatMoney(cents, cur);
+
+  const tooManyLinks = (plan: Plan) => {
+    const max = data.plan_limits[plan].watches;
+    return max !== null && data.usage.watches > max
+      ? `Je volgt nu ${data.usage.watches} winkellinks. Bij ${PLAN_NAMES[plan]} blijven de ${max} oudste aanstaan. De rest gaat uit, maar wordt niet verwijderd.`
+      : null;
+  };
+
+  function planAction(plan: Plan, name: string) {
+    if (!data) return null;
+    const off = busy || !data.is_owner;
+    if (!data.billing_enabled) return <p className="text-xs text-zinc-500">Kiezen kan zodra betalen aanstaat.</p>;
+    if (data.has_subscription && data.plan === plan) {
+      return data.next_plan
+        ? <Button variant="secondary" disabled={off} onClick={() => void switchPlan(plan)}>Toch {name} houden</Button>
+        : <Badge tone="green">Je huidige abonnement</Badge>;
+    }
+    if (data.has_subscription && data.next_plan === plan) return <Badge tone="amber">Vanaf {date(data.period_end)}</Badge>;
+    if (data.upgrade_cents) return <Button disabled={off} onClick={() => setSwitching(plan)}>Overstappen naar {name}</Button>;
+    return <Button disabled={off || (data.has_subscription && data.has_access)} onClick={() => void checkout(plan)}>Kies {name}</Button>;
+  }
 
   return (
     <div className="space-y-6">
@@ -130,6 +166,7 @@ export default function BillingPage() {
             {data.status === "past_due" && <> <Badge tone="red">betaling mislukt</Badge></>}
           </p>
           {data.plan === "trial" && <p>Gratis tot en met {date(data.trial_ends_at)}. In je proefperiode kun je alles van Plus gebruiken.</p>}
+          {data.next_plan && <p>Vanaf {date(data.period_end)} stap je over naar {PLAN_NAMES[data.next_plan]}.</p>}
           {data.paid_until && <p>Betaald tot {date(data.paid_until)}.</p>}
           {data.discount_pct > 0 && <p>Als founder krijg je {data.discount_pct}% korting op elke betaling, zolang je abonnement loopt.</p>}
           <p>Gebruik: {data.usage.logins} van {data.limits.logins} logins · {data.usage.watches}
@@ -142,7 +179,7 @@ export default function BillingPage() {
 
       {!data.is_platform && data.plan !== "free" && (
         <>
-          <div className="flex flex-wrap items-center gap-4 text-sm">
+          {!data.upgrade_cents && <div className="flex flex-wrap items-center gap-4 text-sm">
             <div className="inline-flex overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-700" role="group" aria-label="Betaalperiode">
               {(["month", "year"] as Interval[]).map((iv) => (
                 <button key={iv} type="button" aria-pressed={per === iv} onClick={() => setPeriod(iv)}
@@ -158,7 +195,7 @@ export default function BillingPage() {
               </select>
             </label>
             {cur === "USD" && <span className="text-zinc-500">Prijzen in dollar zijn zonder sales tax.</span>}
-          </div>
+          </div>}
           <div className="grid gap-4 md:grid-cols-3">
             {PLANS.map((p) => {
               const price = data.prices[cur][p.key][per];
@@ -169,11 +206,9 @@ export default function BillingPage() {
                     <span className="text-sm text-zinc-500"> per {per === "month" ? "maand" : "jaar"}</span>
                     {price.price < price.list && <span className="ml-2 text-sm text-zinc-500 line-through">{money(price.list)}</span>}
                   </p>
-                  {data.plan === p.key && data.has_subscription
-                    ? <Badge tone="green">Je huidige abonnement</Badge>
-                    : data.billing_enabled
-                      ? <Button disabled={busy || !data.is_owner || data.has_subscription} onClick={() => void checkout(p.key)}>Kies {p.name}</Button>
-                      : <p className="text-xs text-zinc-500">Kiezen kan zodra betalen aanstaat.</p>}
+                  {planAction(p.key, p.name)}
+                  {!data.has_subscription && data.billing_enabled && tooManyLinks(p.key) &&
+                    <p className="mt-3 text-xs text-zinc-500">{tooManyLinks(p.key)}</p>}
                 </Card>
               );
             })}
@@ -213,6 +248,24 @@ export default function BillingPage() {
             )}
           </div>
         </Card>
+      )}
+
+      {switching && data.upgrade_cents && (
+        <Modal title={`Overstappen naar ${PLAN_NAMES[switching]}`} onClose={() => setSwitching(null)}>
+          <div className="space-y-4 text-sm">
+            {data.upgrade_cents[switching] > 0
+              ? <p>Je betaalt nu eenmalig ongeveer <b>{money(data.upgrade_cents[switching])}</b>. Dat is het prijsverschil tot {date(data.period_end)}. Zodra dat betaald is, heb je {PLAN_NAMES[switching]}.</p>
+              : <p>Je houdt {PLAN_NAMES[data.plan]} tot {date(data.period_end)}. Daarna begint {PLAN_NAMES[switching]}.</p>}
+            <p>Vanaf {date(data.period_end)} betaal je {money(data.prices[cur][switching][per].price)} per {per === "month" ? "maand" : "jaar"}.</p>
+            {tooManyLinks(switching) && <Alert kind="info">{tooManyLinks(switching)}</Alert>}
+            <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
+              <Button variant="secondary" onClick={() => setSwitching(null)}>Terug</Button>
+              <Button disabled={busy} onClick={() => void switchPlan(switching)}>
+                {data.upgrade_cents[switching] > 0 ? "Naar betalen" : "Ja, stap over"}
+              </Button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {leaving && (

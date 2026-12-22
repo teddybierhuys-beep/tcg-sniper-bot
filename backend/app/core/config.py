@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     scanner_backoff_seconds: float = 5.0
     scanner_min_host_interval_seconds: float = 10.0
     scanner_min_interval_minutes: int = 5
+    # Pages read at one shop before the next shop gets its turn (30 pages = 5 minutes).
+    scanner_pages_per_turn: int = 30
     # Release boost: around a set's release, watched products are checked more often (still one
     # request per host every scanner_min_host_interval_seconds, still obeying robots.txt).
     scanner_release_interval_minutes: int = 2
