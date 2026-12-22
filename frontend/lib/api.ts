@@ -4,14 +4,22 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when the server says the login has ended (expired, or logged out everywhere). */
+export const LOGGED_OUT = "lt-logged-out";
+
 /** Calls the backend through the /api proxy. Throws ApiError with a readable message. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(0, "Geen verbinding met de server. Controleer je internet en probeer het opnieuw.");
+  }
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
@@ -22,6 +30,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     } catch {
       /* not JSON */
     }
+    if (res.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event(LOGGED_OUT));
     throw new ApiError(res.status, message);
   }
   if (res.status === 204) return undefined as T;  // "No Content" (e.g. after a delete)

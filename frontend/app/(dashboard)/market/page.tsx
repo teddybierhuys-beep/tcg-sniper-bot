@@ -13,7 +13,7 @@ import { useApi } from "@/lib/useApi";
 type Row = MarketSummary & { product_id: number; product: string; language: string; is_monitored: boolean; is_demo: boolean };
 type Obs = { id: number; source: string; kind: string; price_cents: number; shipping_cents: number | null; currency: string;
   condition: string | null; country: string | null; url: string | null; title: string | null; match_confidence: string;
-  observed_at: string; notes: string | null; is_demo: boolean };
+  observed_at: string; notes: string | null; is_demo: boolean; editable: boolean };
 type Detail = MarketSummary & { product_id: number; product: string; observations: Obs[] };
 type Sources = { ebay_browse_configured: boolean; notes: Record<string, string> };
 
@@ -30,7 +30,8 @@ function AddObservation({ productId, onAdded }: { productId: number; onAdded: ()
       try {
         await api(`/api/market/${productId}/observations`, { method: "POST", body: JSON.stringify({
           source: f.source, kind: f.kind, price_cents: price, shipping_cents: ship, url: f.url || null,
-          country: f.country ? f.country.toUpperCase() : null, observed_at: new Date(f.date + "T12:00:00").toISOString() }) });
+          country: f.country ? f.country.toUpperCase() : null, // Midday on the chosen day, but never later than now.
+          observed_at: new Date(Math.min(new Date(f.date + "T12:00:00").getTime(), Date.now())).toISOString() }) });
         setF({ ...f, price: "", shipping: "", url: "" }); setError(null); onAdded();
       } catch (err) { setError(err instanceof Error ? err.message : "Could not save"); }
     }}>
@@ -89,7 +90,7 @@ function DetailView({ productId, sources, onChanged }: { productId: number; sour
             setMsg({ kind: "success", text: `eBay: ${r.listings_found} listings via ${r.method}; ${r.new_listings_stored} new stored.` }); refresh();
           } catch (e) { setMsg({ kind: "error", text: e instanceof Error ? e.message : "Failed" }); }
         }}><RefreshCw size={14} /> Fetch eBay listings</Button>
-        {!sources?.ebay_browse_configured && <span className="text-xs text-zinc-500">eBay keys not set (see README). Cardmarket and sold prices: enter manually below.</span>}
+        {!sources?.ebay_browse_configured && <span className="text-xs text-zinc-500">eBay is not connected. Enter the prices you see below.</span>}
       </div>
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       <AddObservation productId={productId} onAdded={refresh} />
@@ -107,11 +108,11 @@ function DetailView({ productId, sources, onChanged }: { productId: number; sour
                 {o.match_confidence === "keyword" && <Badge tone="amber" title="Found by name search. Check it is exactly this product.">needs review</Badge>}
                 <div className="flex-1" />
                 {o.url && <a href={o.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-400" aria-label="Open listing"><ExternalLink size={14} /></a>}
-                {o.match_confidence === "keyword" && <>
+                {o.match_confidence === "keyword" && o.editable && <>
                   <button className="text-xs text-green-700 hover:underline dark:text-green-400" onClick={async () => { await api(`/api/market/observations/${o.id}`, { method: "PATCH", body: JSON.stringify({ match_confidence: "verified" }) }); refresh(); }}>Same product</button>
                   <button className="text-xs text-red-700 hover:underline dark:text-red-400" onClick={async () => { await api(`/api/market/observations/${o.id}`, { method: "PATCH", body: JSON.stringify({ match_confidence: "rejected" }) }); refresh(); }}>Not this</button>
                 </>}
-                <button aria-label="Delete observation" className="text-zinc-400 hover:text-red-600" onClick={async () => { await api(`/api/market/observations/${o.id}`, { method: "DELETE" }); refresh(); }}><Trash2 size={13} /></button>
+                {o.editable && <button aria-label="Delete observation" className="text-zinc-400 hover:text-red-600" onClick={async () => { await api(`/api/market/observations/${o.id}`, { method: "DELETE" }); refresh(); }}><Trash2 size={13} /></button>}
               </li>
             ))}
           </ul>

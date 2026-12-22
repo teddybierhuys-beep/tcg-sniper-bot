@@ -15,9 +15,9 @@ from app.adapters.registry import ADAPTERS, build_adapter
 from app.core.config import get_settings
 from app.models import (
     ConnectionStatus, PokemonSet, ReleaseSchedule, ScheduleStatus, MonitoringMethod, Notification, PriceHistory, PriceKind, Product, ProductWatchlist,
-    ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus, UserSettings,
+    ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus, UserSettings, Workspace,
 )
-from app.scanners.http import PoliteClient
+from app.scanners.http import PoliteClient, same_site
 from app.services.matching import normalize_gtin
 
 log = logging.getLogger(__name__)
@@ -123,23 +123,42 @@ def _notify(db: Session, category: str, key: str, title: str, body: str, w: Prod
     return True
 
 
-def _record(db: Session, group: list[ProductWatchlist], obs: Observation, observed_at: datetime, source: str) -> int:
-    """Store the observation once (shop data is shared) and alert every business that watches this
-    product page. Returns the number of new events."""
+def _record(db: Session, group: list[ProductWatchlist], obs: Observation, observed_at: datetime, source: str,
+            platform_ids: set[int]) -> int:
+    """Store the observation and alert every business that watches this product page. Returns the
+    number of new events.
+
+    A page that the app owner linked to the product counts for everyone and is stored once. A page
+    that only customers linked could be the wrong page (or a made-up one), so what it shows is
+    stored for those customers alone and never changes what others see."""
+    product = group[0].product
+    if product.workspace_id is not None or any(w.workspace_id in platform_ids for w in group):
+        return _record_for(db, product.workspace_id, group, obs, observed_at, source)
+    events = 0
+    for wid in sorted({w.workspace_id for w in group}):
+        events += _record_for(db, wid, [w for w in group if w.workspace_id == wid], obs, observed_at, source)
+    return events
+
+
+def _record_for(db: Session, owner: int | None, group: list[ProductWatchlist], obs: Observation, observed_at: datetime,
+                source: str) -> int:
+    """Store for one owner: a business, or None = shared with everyone."""
     w = group[0]
     prev = db.scalar(select(StockSnapshot).where(StockSnapshot.product_id == w.product_id,
-                                                 StockSnapshot.shop_id == w.shop_id, StockSnapshot.is_demo.is_(False))
+                                                 StockSnapshot.shop_id == w.shop_id, StockSnapshot.is_demo.is_(False),
+                                                 StockSnapshot.workspace_id == owner)
                      .order_by(StockSnapshot.observed_at.desc()).limit(1))
     snap = StockSnapshot(product_id=w.product_id, shop_id=w.shop_id, observed_at=observed_at,
                          stock_status=obs.stock_status, price_cents=obs.price_cents, currency=obs.currency,
-                         product_url=w.product_url, source=source)
+                         product_url=w.product_url, source=source, workspace_id=owner)
     db.add(snap)
     last_price = db.scalar(select(PriceHistory.price_cents).where(
         PriceHistory.product_id == w.product_id, PriceHistory.shop_id == w.shop_id, PriceHistory.kind == PriceKind.retail,
-        PriceHistory.is_demo.is_(False)).order_by(PriceHistory.observed_at.desc()).limit(1))
+        PriceHistory.is_demo.is_(False), PriceHistory.workspace_id == owner).order_by(PriceHistory.observed_at.desc()).limit(1))
     if obs.price_cents is not None and obs.price_cents != last_price:
         db.add(PriceHistory(product_id=w.product_id, shop_id=w.shop_id, kind=PriceKind.retail,
-                            price_cents=obs.price_cents, currency=obs.currency, source=source, observed_at=observed_at))
+                            price_cents=obs.price_cents, currency=obs.currency, source=source, observed_at=observed_at,
+                            workspace_id=owner))
     db.flush()
 
     name, shop = w.product.name, w.shop.name
@@ -178,23 +197,33 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
     errors: list[str] = []
     # One check per product page, however many businesses watch it.
     groups: dict[tuple[int, str], list[ProductWatchlist]] = {}
+    pages: dict[str, Observation] = {}   # a page that belongs to several products is still read once
+    platform_ids = set(db.scalars(select(Workspace.id).where(Workspace.is_platform)))
     for watch in scan_targets(db, shop.id):
         groups.setdefault((watch.product_id, watch.product_url), []).append(watch)
-    for group in groups.values():
+    # The app owner's pages first, so a customer's wrong link can never keep them from being checked.
+    for group in sorted(groups.values(), key=lambda g: not any(x.workspace_id in platform_ids for x in g)):
         w = group[0]
+        # The log of a business's own product, or of a page only one business follows, is theirs.
+        watchers = {x.workspace_id for x in group}
+        log_owner = w.product.workspace_id or (None if watchers & platform_ids or len(watchers) > 1 else w.workspace_id)
         summary.checked += 1
         started = now_fn()
         t0 = time.monotonic()
         try:
-            obs = adapter.check(w.product_url)
-            expected = next((i.value for i in w.product.identifiers if i.kind == "gtin" and i.shop_id is None), None)
+            if not same_site(w.product_url, shop.website):
+                raise AdapterError(f"The product link is not on {shop.name}'s website. Check the product link.",
+                                   retryable=False)
+            obs = pages.get(w.product_url) or adapter.check(w.product_url)
+            pages[w.product_url] = obs
+            expected = w.product.gtin
             found = normalize_gtin(obs.gtin) if obs.gtin else None
             if expected and found and expected != found:
                 raise AdapterError(f"EAN on page ({obs.gtin}) differs from the product's EAN. Check the product link.",
                                    retryable=False, http_status=obs.http_status)
             observed_at = now_fn()
-            summary.events += _record(db, group, obs, observed_at, source=shop.adapter_key)
-            db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, started_at=started, finished_at=observed_at,
+            summary.events += _record(db, group, obs, observed_at, shop.adapter_key, platform_ids)
+            db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, workspace_id=log_owner, started_at=started, finished_at=observed_at,
                               result=ScanResult.success, http_status=obs.http_status,
                               duration_ms=int((time.monotonic() - t0) * 1000),
                               message=f"{obs.stock_status.value}" + (f", €{obs.price_cents / 100:.2f}" if obs.price_cents is not None else "")))
@@ -208,10 +237,19 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
             db.rollback()
             summary.failed += 1
             errors.append(str(e))
-            db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, started_at=started, finished_at=now_fn(),
+            db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, workspace_id=log_owner, started_at=started, finished_at=now_fn(),
                               result=ScanResult.error, message=str(e)[:1000], http_status=e.http_status,
                               duration_ms=int((time.monotonic() - t0) * 1000)))
             db.commit()
+            if isinstance(e, BlockedError) and e.http_status != 429 and summary.succeeded and not watchers & platform_ids:
+                # The shop works, only this customer's page is refused: stop following that page
+                # instead of stopping the shop for every business.
+                for x in group:
+                    x.is_active = False
+                    _notify(db, "restock", f"refused:{x.id}:{started:%Y%m%d%H%M}", f"Volgen gestopt: {w.product.name}"[:200],
+                            f"{shop.name} weigert deze pagina ({e}). Controleer de link.", x)
+                db.commit()
+                continue
             if isinstance(e, BlockedError):
                 summary.blocked = True
                 break  # stop immediately: never keep knocking on a door that says no
@@ -220,7 +258,7 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
             log.exception("Unexpected scanner error (shop %s, product %s)", shop.id, w.product_id)
             summary.failed += 1
             errors.append(f"Internal error: {e.__class__.__name__}")
-            db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, started_at=started, finished_at=now_fn(),
+            db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, workspace_id=log_owner, started_at=started, finished_at=now_fn(),
                               result=ScanResult.error, message=f"Internal error: {e.__class__.__name__}"))
             db.commit()
 

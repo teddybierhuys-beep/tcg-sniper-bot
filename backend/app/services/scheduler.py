@@ -100,6 +100,29 @@ def _whatnot_job() -> None:
         log.exception("Whatnot sync job failed")
 
 
+LOG_DAYS = 90
+
+
+def _cleanup_job() -> None:
+    """Keep the small database from filling up: remove scanner log lines older than three months, and
+    logins and password links that have expired. Prices and stock history stay."""
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import delete
+
+    from app.models import LoginLink, ScannerLog, UserSession
+    now = datetime.now(timezone.utc)
+    try:
+        with SessionLocal() as db:
+            removed = [db.execute(delete(model).where(moment < limit)).rowcount for model, moment, limit in (
+                (ScannerLog, ScannerLog.started_at, now - timedelta(days=LOG_DAYS)),
+                (UserSession, UserSession.expires_at, now), (LoginLink, LoginLink.expires_at, now))]
+            db.commit()
+        log.info("Clean-up removed %s old log lines, %s logins and %s links", *removed)
+    except Exception:
+        log.exception("Clean-up job failed")
+
+
 def start_scheduler() -> None:
     if scheduler.running:
         return
@@ -112,6 +135,8 @@ def start_scheduler() -> None:
     scheduler.add_job(_whatnot_job, "interval", minutes=15, id="whatnot_sync",
                       replace_existing=True, max_instances=1, coalesce=True)
     scheduler.add_job(_telegram_job, "interval", minutes=1, id="telegram",
+                      replace_existing=True, max_instances=1, coalesce=True)
+    scheduler.add_job(_cleanup_job, "cron", hour=3, minute=30, id="cleanup",
                       replace_existing=True, max_instances=1, coalesce=True)
     scheduler.start()
     log.info("Scheduler started")

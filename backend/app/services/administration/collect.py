@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     AcquisitionPlan, AcquisitionPlanLine, BudgetAllocation, BudgetScope, DealRecord, Feedback, Notification, PokemonSet,
-    Product, ProductWatchlist, PurchaseHistory, PurchasePreparation, ReleaseSchedule, SaleRecord, SalesPlatform, Shop,
+    Product, ProductPlan, ProductWatchlist, PurchaseHistory, PurchasePreparation, ReleaseSchedule, SaleRecord, SalesPlatform, Shop,
     SupplierLead, SupplierQuote, TermsAcceptance, User, WhatnotConnection, WhatnotLink, WhatnotListing,
     WhatnotOrderItem, Workspace,
 )
@@ -27,7 +27,7 @@ from app.services.bootstrap import get_or_create_settings
 from app.services.inventory import current_value, sale_profit, unit_cost
 
 COVERED = {m.__tablename__ for m in (
-    AcquisitionPlan, AcquisitionPlanLine, BudgetAllocation, DealRecord, Feedback, Notification, ProductWatchlist,
+    AcquisitionPlan, AcquisitionPlanLine, BudgetAllocation, DealRecord, Feedback, Notification, ProductPlan, ProductWatchlist,
     PurchaseHistory, PurchasePreparation, ReleaseSchedule, SaleRecord, SalesPlatform, SupplierLead, SupplierQuote,
     TermsAcceptance, User, WhatnotConnection, WhatnotLink, WhatnotListing, WhatnotOrderItem)} | {"user_settings"}
 
@@ -331,6 +331,12 @@ def collect(db: Session, workspace: Workspace) -> Administration:
                 [text("Soort"), text("Voor"), money("Limiet", False), text("Notities")],
                 [[word("scope", b.scope), scope_names[b.scope](b.scope_id), b.limit_cents, b.notes]
                  for b in rows(BudgetAllocation)]),
+        Section("Doelen per product", "Je eigen richtprijzen, aantallen en notities per product.",
+                [text("Product"), text("Taal"), money("Doelprijs", False), money("Maximumprijs", False),
+                 money("Verwachte verkoopprijs", False), num("Gewenst aantal"), num("Maximum aantal"), text("Notities")],
+                [[product(x.product_id), language(x.product_id), x.target_price_cents, x.max_price_cents,
+                  x.expected_resale_cents, x.desired_quantity, x.max_quantity, x.notes]
+                 for x in rows(ProductPlan, ProductPlan.product_id)]),
         Section("Gevolgde producten", "Welke producten je bij welke winkel volgt.",
                 [text("Product"), text("Taal"), text("Winkel"), yes_no("Actief"), num("Maximum per bestelling"),
                  text("Link"), text("Notities")],

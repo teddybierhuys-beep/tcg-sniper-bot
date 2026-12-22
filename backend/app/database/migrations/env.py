@@ -30,6 +30,11 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     engine = make_engine(_url())
     with engine.connect() as connection:
+        if engine.dialect.name == "sqlite":
+            # SQLite changes a table by rebuilding it. With foreign keys on, dropping the old copy would
+            # also delete every row that points to it. (Has to happen before the transaction starts.)
+            connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+            connection.commit()
         context.configure(connection=connection, target_metadata=target_metadata, render_as_batch=True)
         with context.begin_transaction():
             context.run_migrations()

@@ -108,7 +108,7 @@ function AddAccount({ onDone }: { onDone: () => Promise<void> }) {
   const [made, setMade] = useState<WithLink | null>(null);
   const { msg, busy, run } = useAction();
   return (
-    <Card title="Login toevoegen" subtitle="Bijvoorbeeld voor je broer. Jullie zien dezelfde producten, voorraad en meldingen.">
+    <Card title="Login toevoegen" subtitle="Bijvoorbeeld voor een collega. Jullie zien dezelfde producten, voorraad en meldingen.">
       <form className="space-y-3" onSubmit={(e) => {
         e.preventDefault();
         void run(async () => {

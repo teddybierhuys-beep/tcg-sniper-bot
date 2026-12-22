@@ -4,7 +4,8 @@ from datetime import datetime
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.workspace import TenantScoped
+from app.models.catalog import unique_shared_and_own
+from app.models.workspace import SharedOrOwn, TenantScoped
 from app.database.base import Base, utcnow
 
 
@@ -15,14 +16,13 @@ class StockStatus(str, enum.Enum):
     unknown = "unknown"
 
 
-class StockSnapshot(Base):
+class StockSnapshot(SharedOrOwn, Base):
     """One observation of one product at one shop, at one moment."""
 
     __tablename__ = "stock_snapshots"
-    __table_args__ = (
-        # The unique constraint also serves as the lookup index and blocks duplicate snapshots.
-        UniqueConstraint("product_id", "shop_id", "observed_at", name="uq_stock_snapshots_product_shop_time"),
-    )
+    # Blocks duplicate snapshots. The index is for "the latest observation of this product here".
+    __table_args__ = (*unique_shared_and_own("uq_stock_snapshots_product_shop_time", "product_id", "shop_id", "observed_at"),
+                      Index("ix_stock_snapshots_product_shop_time", "product_id", "shop_id", "observed_at"))
 
     id: Mapped[int] = mapped_column(primary_key=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
@@ -43,7 +43,7 @@ class PriceKind(str, enum.Enum):
     completed_sale = "completed_sale"
 
 
-class PriceHistory(Base):
+class PriceHistory(SharedOrOwn, Base):
     __tablename__ = "price_history"
     __table_args__ = (Index("ix_price_history_product_time", "product_id", "observed_at"),)
 
@@ -64,7 +64,7 @@ class ScanResult(str, enum.Enum):
     skipped = "skipped"
 
 
-class ScannerLog(Base):
+class ScannerLog(SharedOrOwn, Base):
     __tablename__ = "scanner_logs"
 
     id: Mapped[int] = mapped_column(primary_key=True)

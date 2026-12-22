@@ -11,7 +11,7 @@ export type PokemonSet = {
   id: number; name: string; code: string; language: string; region: string | null;
   release_date: string | null; description: string | null;
   status: "announced" | "upcoming" | "released" | "archived";
-  is_demo: boolean; product_count: number; monitored_count: number; schedule: Schedule | null;
+  is_demo: boolean; own: boolean; editable: boolean; product_count: number; monitored_count: number; schedule: Schedule | null;
 };
 
 export type Category = { id: number; name: string; is_builtin: boolean };
@@ -24,7 +24,7 @@ export type Watchlist = {
   last_check: LastCheck | null;
 };
 
-export type Identifier = { id: number; kind: string; value: string; shop_id: number | null; verified: boolean };
+export type Identifier = { id: number; kind: string; value: string; shop_id: number | null; verified: boolean; own: boolean };
 
 export type Product = {
   id: number; name: string; set_id: number | null; set_name: string | null; set_code: string | null;
@@ -33,6 +33,7 @@ export type Product = {
   target_price_cents: number | null; max_price_cents: number | null; expected_resale_cents: number | null;
   desired_quantity: number | null; max_quantity: number | null; priority: number;
   is_monitored: boolean; monitor_on_release: boolean; notes: string | null; is_demo: boolean;
+  own: boolean; editable: boolean; // own: added by this business (private); editable: may change everything, not only the targets
   ean: string | null; product_code: string | null; identifiers: Identifier[]; watchlists: Watchlist[];
 };
 
@@ -63,7 +64,7 @@ export type Release = {
   products: {
     id: number; name: string; language: string; variant: string | null; category: string | null;
     target_price_cents: number | null; max_price_cents: number | null; max_quantity: number | null;
-    is_monitored: boolean; monitor_on_release: boolean;
+    is_monitored: boolean; monitor_on_release: boolean; own: boolean;
     shops: { watch_id: number; shop: string; is_active: boolean }[];
   }[];
 };

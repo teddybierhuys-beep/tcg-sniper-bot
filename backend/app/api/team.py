@@ -2,16 +2,16 @@
 Each person has their own simple-mode choice and their own Telegram chat for alerts."""
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.auth import NO_PASSWORD, create_login_link
+from app.api.auth import NO_PASSWORD, create_login_link, drop_access
 from app.api.deps import get_current_user
 from app.core.rate_limit import limiter
 from app.core.security import hash_password
 from app.database.session import get_db
 from app.database.tenancy import scoped
-from app.models import User, UserSession
+from app.models import User
 from app.services import plans, telegram, two_step
 
 router = APIRouter(prefix="/api", tags=["team"])
@@ -126,7 +126,7 @@ def reset_password(request: Request, user_id: int, body: PasswordReset, owner: U
     if u.id == owner.id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Change your own password in Settings.")
     u.password_hash = hash_password(body.new_password)
-    db.execute(delete(UserSession).where(UserSession.user_id == u.id))  # log them out everywhere
+    drop_access(db, u)
     db.commit()
     return _out(u, owner)
 

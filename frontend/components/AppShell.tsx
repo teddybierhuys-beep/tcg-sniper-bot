@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Compass, Crosshair, HelpCircle, LogOut, Menu, X } from "lucide-react";
+import { ActionErrors } from "@/components/ActionErrors";
 import { useAuth } from "@/components/AuthProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NAV_ITEMS, SIMPLE_NAV } from "@/lib/navigation";
@@ -23,7 +24,7 @@ function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simpl
         <Crosshair className="text-blue-600 dark:text-blue-400" size={22} aria-hidden />
         <div>
           <div className="text-sm font-bold leading-tight">LootTracker</div>
-          <div className="text-[11px] text-zinc-500">{simple ? "Simpele modus" : "TCG trading intelligence"}</div>
+          <div className="text-[11px] text-zinc-500">{simple ? "Simpele modus" : "TCG-voorraad en winst"}</div>
         </div>
       </div>
       <ul className="space-y-1">
@@ -97,8 +98,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6 text-center">
         <div>
-          <p className="font-semibold">Cannot reach the LootTracker server.</p>
-          <p className="mt-1 text-sm text-zinc-500">Is it running? See the README for how to start it. ({error})</p>
+          <p className="font-semibold">LootTracker is even niet bereikbaar.</p>
+          <p className="mt-1 text-sm text-zinc-500">Het opstarten kan een minuutje duren. Vernieuw de pagina zo nog eens. ({error})</p>
         </div>
       </div>
     );
@@ -131,11 +132,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Menu size={20} />
           </button>
           <div className="flex-1" />
-          <span className="text-sm text-zinc-500">
+          <span className="min-w-0 truncate text-sm text-zinc-500">
             {status.workspace_name && <span className="hidden font-medium text-zinc-700 sm:inline dark:text-zinc-300">{status.workspace_name} · </span>}
             {status.username}
           </span>
-          <div data-tour="help" className="flex items-center">
+          <div data-tour="help" className="flex shrink-0 items-center">
             {canTour && (
               <button onClick={() => { setMobileOpen(false); setTourOpen(true); }} title="Rondleiding / Tour"
                 className="flex items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
@@ -149,10 +150,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <ThemeToggle />
           <button
-            onClick={() => void logout()}
-            className="flex items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+            onClick={() => void logout()} title="Log out"
+            className="flex shrink-0 items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
           >
-            <LogOut size={16} aria-hidden /> Log out
+            <LogOut size={16} aria-hidden /> <span className="sr-only sm:not-sr-only">Log out</span>
           </button>
         </header>
         <SecurityNotice />
@@ -162,6 +163,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <p><LegalLinks /></p>
         </footer>
       </div>
+      <ActionErrors />
       {tourOpen && user && <OnboardingTour user={user} simple={simple} onClose={() => setTourOpen(false)} />}
     </div>
   );

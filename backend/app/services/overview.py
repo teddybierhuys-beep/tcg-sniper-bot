@@ -21,7 +21,7 @@ def _iso(dt: datetime | None) -> str | None:
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat()
 
 
-def latest_snapshots(db: Session):
+def latest_snapshots(db: Session) -> list[StockSnapshot]:
     """Most recent snapshot for every (product, shop) pair."""
     latest = (
         select(StockSnapshot.product_id, StockSnapshot.shop_id, func.max(StockSnapshot.observed_at).label("t"))
@@ -35,6 +35,14 @@ def latest_snapshots(db: Session):
                  StockSnapshot.observed_at == latest.c.t),
         )
     ).all()
+
+
+def _per_day(db: Session, moment, value, since: datetime) -> list[tuple[date, object, int]]:
+    """How often each value was seen per (UTC) day, counted by the database."""
+    postgres = db.get_bind().dialect.name == "postgresql"
+    day = func.date(func.timezone("UTC", moment) if postgres else moment)
+    rows = db.execute(select(day, value, func.count()).where(moment >= since).group_by(day, value))
+    return [(d if isinstance(d, date) else date.fromisoformat(d), v, n) for d, v, n in rows]
 
 
 def build_overview(db: Session, days: int = 30) -> dict:
@@ -62,7 +70,9 @@ def build_overview(db: Session, days: int = 30) -> dict:
 
     # Price changes: compare each retail observation with the previous one for the same product+shop.
     rows = db.execute(
-        select(PriceHistory, Product.name, Shop.name)
+        select(PriceHistory.product_id, PriceHistory.shop_id, PriceHistory.kind, PriceHistory.price_cents,
+               PriceHistory.currency, PriceHistory.observed_at, PriceHistory.source, PriceHistory.is_demo,
+               Product.name.label("product_name"), Shop.name.label("shop_name"))
         .join(Product, Product.id == PriceHistory.product_id)
         .outerjoin(Shop, Shop.id == PriceHistory.shop_id)
         .where(PriceHistory.observed_at >= since)
@@ -70,12 +80,12 @@ def build_overview(db: Session, days: int = 30) -> dict:
     ).all()
     last_price: dict[tuple, int] = {}
     changes = []
-    for ph, product_name, shop_name in rows:
+    for ph in rows:
         key = (ph.product_id, ph.shop_id, ph.kind)
         prev = last_price.get(key)
         if prev is not None and prev != ph.price_cents:
             changes.append({
-                "product": product_name, "shop": shop_name, "kind": ph.kind.value,
+                "product": ph.product_name, "shop": ph.shop_name, "kind": ph.kind.value,
                 "old_price_cents": prev, "new_price_cents": ph.price_cents, "currency": ph.currency,
                 "observed_at": _iso(ph.observed_at), "source": ph.source, "is_demo": ph.is_demo,
             })
@@ -91,26 +101,25 @@ def build_overview(db: Session, days: int = 30) -> dict:
 
     # Chart: per day, how many product+shop observations were in stock vs. checked.
     stock_by_day: dict[date, dict] = defaultdict(lambda: {"in_stock": 0, "observations": 0})
-    for snap in db.scalars(select(StockSnapshot).where(StockSnapshot.observed_at >= since)):
-        d = snap.observed_at.date()
-        stock_by_day[d]["observations"] += 1
-        if snap.stock_status == StockStatus.in_stock:
-            stock_by_day[d]["in_stock"] += 1
+    for d, state, n in _per_day(db, StockSnapshot.observed_at, StockSnapshot.stock_status, since):
+        stock_by_day[d]["observations"] += n
+        if state == StockStatus.in_stock:
+            stock_by_day[d]["in_stock"] += n
 
     # Chart: per day, average observed retail price (cents) across all products.
     price_by_day: dict[date, list[int]] = defaultdict(list)
-    for ph, _, _ in rows:
+    for ph in rows:
         if ph.kind.value == "retail":
             price_by_day[ph.observed_at.date()].append(ph.price_cents)
 
     # Chart: scanner results per day.
     scan_by_day: dict[date, dict] = defaultdict(lambda: {"success": 0, "error": 0})
-    for log in db.scalars(select(ScannerLog).where(ScannerLog.started_at >= since)):
-        if log.result in (ScanResult.success, ScanResult.error):
-            scan_by_day[log.started_at.date()][log.result.value] += 1
+    for d, result, n in _per_day(db, ScannerLog.started_at, ScannerLog.result, since):
+        if result in (ScanResult.success, ScanResult.error):
+            scan_by_day[d][result.value] += n
 
     demo_present = any(
-        db.scalar(select(func.count()).select_from(m).where(m.is_demo)) for m in
+        db.scalar(select(m.id).where(m.is_demo).limit(1)) for m in
         (Shop, PokemonSet, Product, StockSnapshot, PriceHistory, ScannerLog)
     )
     last_scan = db.scalar(select(func.max(ScannerLog.started_at)))
@@ -123,7 +132,7 @@ def build_overview(db: Session, days: int = 30) -> dict:
     counts["opportunities_include_demo"] = any(e["is_demo"] for e in good)
     potential = 0
     for e in good:
-        p = db.get(Product, e["product_id"])
+        p = db.get(Product, e["product_id"])   # already loaded by evaluate_all
         potential += e["scenarios"]["normal"]["net_profit_per_unit_cents"] * max(p.desired_quantity or 1, 1)
     counts["potential_profit_cents"] = potential
 

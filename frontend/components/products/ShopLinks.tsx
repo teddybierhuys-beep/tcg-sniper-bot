@@ -71,8 +71,8 @@ export function ShopLinks({ product, shops, onChange }: { product: Product; shop
   return (
     <div className="space-y-4">
       <p className="text-sm text-zinc-500">
-        Which shops sell this product, and where. Automatic scanning arrives in Phase 3, and only for shops that allow it.
-        Until then, open the link and record what you see with “Record check”. That is real data and appears on the Overview.
+        Which shops sell this product, and where. Shops that allow it are checked automatically once you paste the link to the
+        product page. For other shops, open the link yourself and save what you see with “Record check”.
       </p>
       {product.watchlists.length === 0 && <p className="text-sm text-zinc-500">No shops linked yet.</p>}
       <ul className="space-y-3">

@@ -27,7 +27,7 @@ def _release(s: PokemonSet, today: date) -> dict:
              "category": p.category.name if p.category else None,
              "target_price_cents": p.target_price_cents, "max_price_cents": p.max_price_cents,
              "max_quantity": p.max_quantity, "is_monitored": p.is_monitored,
-             "monitor_on_release": p.monitor_on_release,
+             "monitor_on_release": p.monitor_on_release, "own": p.workspace_id is not None,
              "shops": [{"watch_id": w.id, "shop": w.shop.name, "is_active": w.is_active} for w in p.watchlists]}
             for p in sorted(s.products, key=lambda p: (p.priority, p.name))
         ],

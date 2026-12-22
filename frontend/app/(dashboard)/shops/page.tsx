@@ -6,6 +6,7 @@ import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, Card, DemoBadge, EmptyState, Input, PageHeader, Select, Textarea } from "@/components/ui";
 import { api, centsToEuros, eurosToCents, formatDate, formatMoney, timeAgo } from "@/lib/api";
 import type { Shop } from "@/lib/types";
+import { useAuth } from "@/components/AuthProvider";
 import { useApi } from "@/lib/useApi";
 
 const METHOD: Record<Shop["monitoring_method"], string> = {
@@ -61,7 +62,7 @@ function ShopForm({ shop, onSaved, onCancel }: { shop?: Shop; onSaved: () => voi
           {Object.entries(STATUS).filter(([k]) => k !== "active" && k !== "error").map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </Select>
       </div>
-      <p className="text-xs text-zinc-500">“Active” is set by the scanner only after a successful, tested scan (Phase 3). It can’t be set by hand.</p>
+      <p className="text-xs text-zinc-500">“Active” is set by the scanner only after a successful, tested scan. It can’t be set by hand.</p>
       <Textarea label="Terms & automation notes" value={f.terms_notes} onChange={set("terms_notes")} placeholder="What do the shop's terms say about automated access, purchase limits and resale?" />
       <Input label="Terms last checked on" type="date" value={f.terms_checked} onChange={set("terms_checked")} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -107,6 +108,7 @@ function RestrictionForm({ shop, onSaved }: { shop: Shop; onSaved: () => void })
 
 export default function ShopsPage() {
   const { data: shops, error, reload } = useApi<Shop[]>("/api/shops");
+  const admin = Boolean(useAuth().status?.is_platform_admin); // shops are shared: only the app owner changes them
   const [editing, setEditing] = useState<Shop | "new" | null>(null);
   const [ruleFor, setRuleFor] = useState<Shop | null>(null);
   const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
@@ -128,14 +130,14 @@ export default function ShopsPage() {
       <PageHeader
         title="Shop Manager"
         description="Retailers and the rules that apply to them. A shop only counts as automatically monitored once its terms allow it and a real scan has succeeded."
-        actions={<>
+        actions={admin && <>
           <Button variant="secondary" onClick={() => void addKnown()}>Add starter NL/EU retailers</Button>
           <Button onClick={() => setEditing("new")} className="flex items-center gap-1.5"><Plus size={15} /> New shop</Button>
         </>}
       />
       {error && <Alert>{error}</Alert>}
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-      {shops && !shops.length && <EmptyState>No shops yet. Start with the starter list or add your own.</EmptyState>}
+      {shops && !shops.length && <EmptyState>{admin ? "No shops yet. Start with the starter list or add your own." : "No shops yet. The app owner adds them."}</EmptyState>}
       <div className="grid gap-4 lg:grid-cols-2">
         {shops?.map((s) => {
           const st = STATUS[s.connection_status];
@@ -154,8 +156,8 @@ export default function ShopsPage() {
                     {s.website} <ExternalLink size={11} />
                   </a>
                 </div>
-                <button onClick={() => setEditing(s)} className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" aria-label={`Edit ${s.name}`}><Pencil size={15} /></button>
-                <button onClick={() => void remove(s)} className="p-1.5 text-zinc-500 hover:text-red-600" aria-label={`Delete ${s.name}`}><Trash2 size={15} /></button>
+                {admin && <><button onClick={() => setEditing(s)} className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" aria-label={`Edit ${s.name}`}><Pencil size={15} /></button>
+                <button onClick={() => void remove(s)} className="p-1.5 text-zinc-500 hover:text-red-600" aria-label={`Delete ${s.name}`}><Trash2 size={15} /></button></>}
               </div>
               <p className="mt-2 text-xs text-zinc-500">{st.help}</p>
               {s.terms_notes && <p className="mt-2 rounded-md bg-zinc-50 p-2 text-sm dark:bg-zinc-950/50">{s.terms_notes}</p>}
@@ -169,7 +171,7 @@ export default function ShopsPage() {
               <div className="mt-3 border-t border-zinc-100 pt-3 dark:border-zinc-800">
                 <div className="mb-1 flex items-center justify-between">
                   <span className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-zinc-500"><ShieldAlert size={13} /> Rules & limits</span>
-                  <button onClick={() => setRuleFor(s)} className="text-xs text-blue-600 hover:underline dark:text-blue-400">+ Add rule</button>
+                  {admin && <button onClick={() => setRuleFor(s)} className="text-xs text-blue-600 hover:underline dark:text-blue-400">+ Add rule</button>}
                 </div>
                 {s.restrictions.length === 0 ? <p className="text-xs text-zinc-500">No rules recorded yet.</p> : (
                   <ul className="space-y-1">
@@ -180,10 +182,10 @@ export default function ShopsPage() {
                           {r.description}
                           {r.source_url && <> · <a className="underline" href={r.source_url} target="_blank" rel="noopener noreferrer">source</a></>}
                         </span>
-                        <button aria-label="Remove rule" className="text-zinc-400 hover:text-red-600"
+                        {admin && <button aria-label="Remove rule" className="text-zinc-400 hover:text-red-600"
                           onClick={async () => { await api(`/api/shops/${s.id}/restrictions/${r.id}`, { method: "DELETE" }); void reload(); }}>
                           <Trash2 size={13} />
-                        </button>
+                        </button>}
                       </li>
                     ))}
                   </ul>

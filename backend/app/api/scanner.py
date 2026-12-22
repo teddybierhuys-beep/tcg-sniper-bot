@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -9,7 +9,9 @@ from app.adapters.registry import ADAPTERS, list_adapters
 from app.api.common import get_or_404
 from app.api.deps import get_current_user, require_platform_admin
 from app.core.config import get_settings
+from app.core.rate_limit import limiter
 from app.database.session import get_db
+from app.database.tenancy import scoped
 from app.models import (
     ConnectionStatus, MonitoringMethod, Notification, Product, ProductWatchlist, ScannerLog, Shop, StockSnapshot,
 )
@@ -104,7 +106,8 @@ def resume_shop(shop_id: int, db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/scanner/shops/{shop_id}/scan")
-def scan_now(shop_id: int, db: Session = Depends(get_db)) -> dict:
+@limiter.limit("6/minute")
+def scan_now(request: Request, shop_id: int, db: Session = Depends(get_db)) -> dict:
     s = get_or_404(db, Shop, shop_id, "Shop")
     state, why = scanner_state(s)
     if state in ("unsupported", "paused"):
@@ -115,7 +118,8 @@ def scan_now(shop_id: int, db: Session = Depends(get_db)) -> dict:
     try:
         if s.connection_status == ConnectionStatus.error:
             s.connection_status = ConnectionStatus.unverified  # explicit user retry
-        summary = scan_shop(db, s, client)
+        with scoped(db, None):   # one check serves, and alerts, every business that follows the page
+            summary = scan_shop(db, s, client)
     finally:
         client.close()
         scan_lock.release()
@@ -139,14 +143,15 @@ def live_stock(db: Session = Depends(get_db)) -> list[dict]:
     """Every product-shop link with its latest observation."""
     rows = db.execute(select(ProductWatchlist, Product, Shop).join(Product, Product.id == ProductWatchlist.product_id)
                       .join(Shop, Shop.id == ProductWatchlist.shop_id).order_by(Product.priority, Product.name, Shop.name)).all()
+    counts = {(pid, sid): n for pid, sid, n in db.execute(
+        select(StockSnapshot.product_id, StockSnapshot.shop_id, func.count()).group_by(
+            StockSnapshot.product_id, StockSnapshot.shop_id))}
     out = []
     for w, p, s in rows:
         snaps = db.scalars(select(StockSnapshot).where(StockSnapshot.product_id == p.id, StockSnapshot.shop_id == s.id)
                            .order_by(StockSnapshot.observed_at.desc()).limit(2)).all()
         last = snaps[0] if snaps else None
         prev = snaps[1] if len(snaps) > 1 else None
-        observations = db.scalar(select(func.count(StockSnapshot.id)).where(
-            StockSnapshot.product_id == p.id, StockSnapshot.shop_id == s.id))
         state, why = scanner_state(s)
         out.append({
             "watch_id": w.id, "product_id": p.id, "product": p.name, "language": p.language, "shop_id": s.id,
@@ -158,7 +163,7 @@ def live_stock(db: Session = Depends(get_db)) -> list[dict]:
             "price_cents": last.price_cents if last else None,
             "previous_price_cents": prev.price_cents if prev else None,
             "observed_at": _iso(last.observed_at) if last else None, "source": last.source if last else None,
-            "observations": observations, "is_demo": bool(last and last.is_demo) or p.is_demo,
+            "observations": counts.get((p.id, s.id), 0), "is_demo": bool(last and last.is_demo) or p.is_demo,
         })
     return out
 

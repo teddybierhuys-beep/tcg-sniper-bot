@@ -5,6 +5,7 @@ from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base, utcnow
+from app.models.workspace import SharedOrOwn
 
 
 class MarketPriceKind(str, enum.Enum):
@@ -18,12 +19,12 @@ class MatchConfidence(str, enum.Enum):
     rejected = "rejected"      # user said: not this product
 
 
-class MarketSale(Base):
+class MarketSale(SharedOrOwn, Base):
     """One market price observation for a product (listing or completed sale)."""
 
     __tablename__ = "market_sales"
     __table_args__ = (
-        UniqueConstraint("source", "external_id", name="uq_market_sales_source_external"),
+        UniqueConstraint("product_id", "source", "external_id", name="uq_market_sales_source_external"),
         Index("ix_market_sales_product_kind_time", "product_id", "kind", "observed_at"),
     )
 
@@ -46,7 +47,7 @@ class MarketSale(Base):
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
 
 
-class MarketListingStats(Base):
+class MarketListingStats(SharedOrOwn, Base):
     """Summary of the listings seen in one market check (used for saturation analysis)."""
 
     __tablename__ = "market_listing_stats"

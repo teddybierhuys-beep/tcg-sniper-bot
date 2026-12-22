@@ -43,7 +43,7 @@ function SetForm({ initial, onSaved, onCancel }: { initial?: PokemonSet; onSaved
   return (
     <form onSubmit={submit} className="space-y-3">
       <Input label="Set name" value={f.name} onChange={set("name")} required placeholder="e.g. Prismatic Evolutions" />
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         <Input label="Set code" value={f.code} onChange={set("code")} required placeholder="e.g. PRE" />
         <Select label="Language" value={f.language} onChange={set("language")}>
           {LANGUAGES.map((l) => <option key={l}>{l}</option>)}
@@ -145,8 +145,8 @@ export default function SetsPage() {
                     {s.schedule && <div className="mt-0.5"><Badge tone={SCHEDULE_TONE[s.schedule.status]}>{s.schedule.status}</Badge></div>}
                   </td>
                   <td className="whitespace-nowrap text-right">
-                    <button onClick={() => setEditing(s)} className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" aria-label={`Edit ${s.name}`}><Pencil size={15} /></button>
-                    <button onClick={() => void remove(s)} className="p-1.5 text-zinc-500 hover:text-red-600" aria-label={`Delete ${s.name}`}><Trash2 size={15} /></button>
+                    {s.editable && <><button onClick={() => setEditing(s)} className="p-1.5 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100" aria-label={`Edit ${s.name}`}><Pencil size={15} /></button>
+                    <button onClick={() => void remove(s)} className="p-1.5 text-zinc-500 hover:text-red-600" aria-label={`Delete ${s.name}`}><Trash2 size={15} /></button></>}
                   </td>
                 </tr>
                 {open === s.id && (

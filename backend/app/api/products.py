@@ -4,18 +4,20 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.common import conflict, get_or_404
+from app.api.common import check_shop_url, conflict, get_or_404, may_edit, require_edit
 from app.api.deps import get_current_user, require_platform_admin
 from app.database.session import get_db
+from app.database.tenancy import scoped
 from app.models import (
-    PokemonSet, PriceHistory, PriceKind, Product, ProductCategory, ProductIdentifier, ProductWatchlist,
-    ScannerLog, ScanResult, Shop, StockSnapshot, User,
+    PLAN_FIELDS, DealRecord, PokemonSet, PriceHistory, PriceKind, Product, ProductCategory, ProductIdentifier, ProductWatchlist, PurchaseHistory,
+    PurchasePreparation, ScannerLog, ScanResult, Shop, StockSnapshot, User,
 )
 from app.schemas.catalog import (
     CategoryIn, CategoryOut, IdentifierIn, IdentifierOut, ManualCheckIn, MatchIn, ProductIn, ProductOut,
     ProductPatch, WatchlistIn, WatchlistOut,
 )
 from app.services import plans
+from app.services.overview import latest_snapshots
 from app.services.matching import MatchCandidate, match_product, normalize_code, normalize_gtin
 
 router = APIRouter(prefix="/api", tags=["products"], dependencies=[Depends(get_current_user)])
@@ -27,26 +29,34 @@ def _last_check(db: Session, product_id: int, shop_id: int) -> dict | None:
                      .order_by(StockSnapshot.observed_at.desc()).limit(1))
     if snap is None:
         return None
+    return _check_out(snap)
+
+
+def _check_out(snap: StockSnapshot) -> dict:
     return {"observed_at": snap.observed_at, "stock_status": snap.stock_status.value,
             "price_cents": snap.price_cents, "source": snap.source, "is_demo": snap.is_demo}
 
 
-def _watch_out(db: Session, w: ProductWatchlist) -> WatchlistOut:
+def _watch_out(db: Session, w: ProductWatchlist, checks: dict | None = None) -> WatchlistOut:
     return WatchlistOut(id=w.id, product_id=w.product_id, shop_id=w.shop_id, shop_name=w.shop.name,
                         shop_monitoring_method=w.shop.monitoring_method, product_url=w.product_url,
                         is_active=w.is_active, max_per_order=w.max_per_order, notes=w.notes,
-                        last_check=_last_check(db, w.product_id, w.shop_id))
+                        last_check=_last_check(db, w.product_id, w.shop_id) if checks is None
+                        else checks.get((w.product_id, w.shop_id)))
 
 
-def _out(db: Session, p: Product) -> ProductOut:
+def _out(db: Session, p: Product, user: User, checks: dict | None = None) -> ProductOut:
+    """checks: the latest check per (product, shop), when a whole list is shown."""
     out = ProductOut.model_validate(p, from_attributes=True)
+    out.editable = may_edit(user, p)
+    out.own = p.workspace_id is not None
     out.set_name = p.set.name if p.set else None
     out.set_code = p.set.code if p.set else None
     out.category_name = p.category.name if p.category else None
     out.ean = next((i.value for i in p.identifiers if i.kind == "gtin" and i.shop_id is None), None)
     out.product_code = next((i.value for i in p.identifiers if i.kind == "product_code" and i.shop_id is None), None)
     out.identifiers = [IdentifierOut.model_validate(i) for i in p.identifiers]
-    out.watchlists = [_watch_out(db, w) for w in p.watchlists]
+    out.watchlists = [_watch_out(db, w, checks) for w in p.watchlists]
     return out
 
 
@@ -142,6 +152,7 @@ def delete_category(category_id: int, db: Session = Depends(get_db)):
 @router.get("/products", response_model=list[ProductOut])
 def list_products(
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
     q: str | None = Query(default=None, max_length=100),
     set_id: int | None = None,
     category_id: int | None = None,
@@ -164,49 +175,71 @@ def list_products(
     if monitored is not None:
         stmt = stmt.where(Product.is_monitored == monitored)
     stmt = stmt.order_by(Product.priority, Product.name)
-    return [_out(db, p) for p in db.scalars(stmt).all()]
+    checks = {(s.product_id, s.shop_id): _check_out(s) for s in latest_snapshots(db)}
+    return [_out(db, p, user, checks) for p in db.scalars(stmt).all()]
 
 
 @router.get("/products/{product_id}", response_model=ProductOut)
-def get_product(product_id: int, db: Session = Depends(get_db)):
-    return _out(db, _load(db, product_id))
+def get_product(product_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return _out(db, _load(db, product_id), user)
 
 
 @router.post("/products", response_model=ProductOut, status_code=201)
-def create_product(body: ProductIn, db: Session = Depends(get_db)):
+def create_product(body: ProductIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """A product added by the app owner is shared; one added by a customer is only visible to them."""
     p = Product(name=body.name, language=body.language)
     _apply(db, p, body)
     db.add(p)
     db.commit()
-    return _out(db, _load(db, p.id))
+    return _out(db, _load(db, p.id), user)
 
 
-@router.put("/products/{product_id}", response_model=ProductOut, dependencies=[Depends(require_platform_admin)])
-def update_product(product_id: int, body: ProductIn, db: Session = Depends(get_db)):
+@router.put("/products/{product_id}", response_model=ProductOut)
+def update_product(product_id: int, body: ProductIn, db: Session = Depends(get_db),
+                   user: User = Depends(get_current_user)):
+    """For a shared product, a customer only changes their own targets, quantities and notes."""
     p = _load(db, product_id)
-    _apply(db, p, body)
+    if may_edit(user, p):
+        _apply(db, p, body)
+    else:
+        for k in PLAN_FIELDS:
+            setattr(p, k, getattr(body, k))
     db.commit()
-    return _out(db, _load(db, p.id))
+    return _out(db, _load(db, p.id), user)
 
 
-@router.patch("/products/{product_id}", response_model=ProductOut, dependencies=[Depends(require_platform_admin)])
-def patch_product(product_id: int, body: ProductPatch, db: Session = Depends(get_db)):
+@router.patch("/products/{product_id}", response_model=ProductOut)
+def patch_product(product_id: int, body: ProductPatch, db: Session = Depends(get_db),
+                  user: User = Depends(get_current_user)):
     p = _load(db, product_id)
-    for k, v in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    if not set(changes) <= set(PLAN_FIELDS):
+        require_edit(user, p)
+    for k, v in changes.items():
+        if v is None and k not in PLAN_FIELDS:
+            continue   # a switch is on or off, never empty
         setattr(p, k, v)
     if p.target_price_cents is not None and p.max_price_cents is not None and p.max_price_cents < p.target_price_cents:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Maximum price cannot be lower than the target price")
     db.commit()
-    return _out(db, _load(db, p.id))
+    return _out(db, _load(db, p.id), user)
 
 
-@router.delete("/products/{product_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
-def delete_product(product_id: int, db: Session = Depends(get_db)):
+def _in_use(db: Session, column, value: int) -> bool:
+    """Is this product or shop part of any business's records? (looks across all businesses)"""
+    with scoped(db, None):
+        return db.scalar(select(column.class_.id).where(column == value).limit(1)) is not None
+
+
+@router.delete("/products/{product_id}", status_code=204)
+def delete_product(product_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     p = get_or_404(db, Product, product_id, "Product")
-    history = db.scalar(select(func.count(StockSnapshot.id)).where(StockSnapshot.product_id == p.id)) or \
-        db.scalar(select(func.count(PriceHistory.id)).where(PriceHistory.product_id == p.id))
-    if history:
+    require_edit(user, p)
+    if any(_in_use(db, c, p.id) for c in (StockSnapshot.product_id, PriceHistory.product_id)):
         raise conflict("This product has price/stock history. Stop monitoring it instead of deleting, so history is kept.")
+    if any(_in_use(db, c, p.id) for c in (PurchaseHistory.product_id, PurchasePreparation.product_id,
+                                          DealRecord.product_id)):
+        raise conflict("This product is part of someone's purchases or deals. Stop monitoring it instead of deleting.")
     db.delete(p)
     db.commit()
     return Response(status_code=204)
@@ -234,11 +267,13 @@ def add_identifier(product_id: int, body: IdentifierIn, db: Session = Depends(ge
     return ident
 
 
-@router.delete("/products/{product_id}/identifiers/{identifier_id}", status_code=204, dependencies=[Depends(require_platform_admin)])
-def delete_identifier(product_id: int, identifier_id: int, db: Session = Depends(get_db)):
+@router.delete("/products/{product_id}/identifiers/{identifier_id}", status_code=204)
+def delete_identifier(product_id: int, identifier_id: int, db: Session = Depends(get_db),
+                      user: User = Depends(get_current_user)):
     ident = get_or_404(db, ProductIdentifier, identifier_id, "Identifier")
     if ident.product_id != product_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Identifier not found")
+    require_edit(user, ident)
     db.delete(ident)
     db.commit()
     return Response(status_code=204)
@@ -250,16 +285,24 @@ def _check_watch_room(db: Session, user: User) -> None:
     plans.check_room(user.workspace, "watches", active)
 
 
+def _follow(user: User, product: Product) -> None:
+    """The scanner only looks at products that are being monitored. A customer has no separate switch
+    for that on a shared product: following it at a shop is enough."""
+    if not user.workspace.is_platform:
+        product.is_monitored = True
+
+
 @router.post("/products/{product_id}/watchlists", response_model=WatchlistOut, status_code=201)
 def add_watchlist(product_id: int, body: WatchlistIn, db: Session = Depends(get_db),
                   user: User = Depends(get_current_user)):
-    get_or_404(db, Product, product_id, "Product")
-    get_or_404(db, Shop, body.shop_id, "Shop")
+    product = get_or_404(db, Product, product_id, "Product")
+    check_shop_url(get_or_404(db, Shop, body.shop_id, "Shop"), str(body.product_url) if body.product_url else None)
     if db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_id == product_id,
                                                 ProductWatchlist.shop_id == body.shop_id)):
         raise conflict("This shop is already linked to the product")
     if body.is_active:
         _check_watch_room(db, user)
+        _follow(user, product)
     data = body.model_dump()
     data["product_url"] = str(body.product_url) if body.product_url else None
     w = ProductWatchlist(product_id=product_id, **data)
@@ -277,6 +320,9 @@ def update_watchlist(watch_id: int, body: WatchlistIn, db: Session = Depends(get
         _check_watch_room(db, user)
     if body.shop_id != w.shop_id:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Shop cannot be changed; remove and re-add the link")
+    check_shop_url(w.shop, str(body.product_url) if body.product_url else None)
+    if body.is_active:
+        _follow(user, w.product)
     data = body.model_dump(exclude={"shop_id"})
     data["product_url"] = str(body.product_url) if body.product_url else None
     for k, v in data.items():

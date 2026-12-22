@@ -9,7 +9,6 @@
 This app never orders or pays: alerts and links only. Buying is done by hand, within the shop's limits.
 """
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -24,6 +23,7 @@ from app.models import (
     ConnectionStatus, DiscoveredPage, MonitoringMethod, Notification, Product, ProductWatchlist, PurchaseHistory,
     SaleRecord, Shop, StockSnapshot, StockStatus, User,
 )
+from app.scanners.http import same_site
 from app.scanners.runner import release_boost_active, scanner_state
 from app.services import plans, telegram, whatnot, whatnot_sync
 from app.services.bootstrap import get_or_create_settings
@@ -37,10 +37,6 @@ INTERTOYS = "Intertoys"
 
 def _iso(dt):
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat() if dt else None
-
-
-def _host(url: str) -> str:
-    return urlsplit(url).netloc.lower().removeprefix("www.")
 
 
 def _intertoys(db: Session) -> Shop | None:
@@ -284,8 +280,8 @@ class WatchIn(BaseModel):
 @router.post("/watch", status_code=201)
 def watch_page(body: WatchIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Watch a product page (pasted link or a newly discovered page): its shop is found from the link."""
-    host = _host(body.url)
-    shop = next((s for s in db.scalars(select(Shop).where(Shop.is_demo.is_(False))).all() if _host(s.website) == host), None)
+    shop = next((s for s in db.scalars(select(Shop).where(Shop.is_demo.is_(False))).all()
+                 if same_site(body.url, s.website)), None)
     if shop is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "This link is not from a shop in the app. Add the shop first (for Intertoys: press 'Set up Intertoys').")

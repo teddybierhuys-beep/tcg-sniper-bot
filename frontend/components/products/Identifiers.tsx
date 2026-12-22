@@ -40,7 +40,7 @@ export function Identifiers({ product, shops, onChange }: { product: Product; sh
             <code className="font-mono">{i.value}</code>
             {i.shop_id && <span className="text-xs text-zinc-500">at {shopName(i.shop_id)}</span>}
             <div className="flex-1" />
-            {i.kind === "shop_sku" && (
+            {i.kind === "shop_sku" && (product.editable || i.own) && (
               <button aria-label="Remove identifier" className="p-1 text-zinc-500 hover:text-red-600"
                 onClick={async () => { await api(`/api/products/${product.id}/identifiers/${i.id}`, { method: "DELETE" }); onChange(); }}>
                 <Trash2 size={15} />

@@ -1,20 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
 /** Loads a GET endpoint and exposes reload(). Pass null to skip loading. */
 export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const latest = useRef(0);
 
   const reload = useCallback(async () => {
     if (!path) return;
+    const request = ++latest.current; // a slow, older answer must not replace a newer one
     try {
-      setData(await api<T>(path));
+      const fresh = await api<T>(path);
+      if (request !== latest.current) return;
+      setData(fresh);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load data");
+      if (request === latest.current) setError(e instanceof Error ? e.message : "Could not load data");
     }
   }, [path]);
 
@@ -24,4 +28,14 @@ export function useApi<T>(path: string | null) {
   }, [reload]);
 
   return { data, error, reload, setData };
+}
+
+/** The value once it has stopped changing for a moment, e.g. a search box while someone types. */
+export function useSettled<T>(value: T, ms = 300): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return settled;
 }

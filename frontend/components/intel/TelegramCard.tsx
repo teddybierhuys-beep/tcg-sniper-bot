@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useAuth } from "@/components/AuthProvider";
 import { Alert, Badge, Button, Card, Checkbox, Input } from "@/components/ui";
 import { api, timeAgo } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -12,6 +13,7 @@ type TelegramStatus = {
 };
 
 export function TelegramCard() {
+  const admin = Boolean(useAuth().status?.is_platform_admin);
   const { data, reload } = useApi<TelegramStatus>("/api/telegram");
   const [chat, setChat] = useState<string | null>(null);
   const [cats, setCats] = useState<string[] | null>(null);
@@ -35,7 +37,7 @@ export function TelegramCard() {
           {data.last_sent_at && <span className="text-xs text-zinc-500">Last alert sent {timeAgo(data.last_sent_at)}</span>}
         </div>
         {!data.bot_configured && (
-          <Alert kind="info">To use Telegram: create a bot with @BotFather in Telegram, put its token in <code>backend/.env</code> as <code>TELEGRAM_BOT_TOKEN=…</code> and restart the backend. Then send your bot a message and fill in your chat id below (for example via @userinfobot). The token is never stored in the database.</Alert>
+          <Alert kind="info">{!admin ? "Telegram alerts are not available yet." : <>To use Telegram: create a bot with @BotFather in Telegram, put its token in <code>backend/.env</code> as <code>TELEGRAM_BOT_TOKEN=…</code> and restart the backend. Then send your bot a message and fill in your chat id below (for example via @userinfobot). The token is never stored in the database.</>}</Alert>
         )}
         <Input label="Your chat id" value={chatValue} onChange={(e) => setChat(e.target.value)} placeholder="e.g. 123456789" />
         <fieldset>

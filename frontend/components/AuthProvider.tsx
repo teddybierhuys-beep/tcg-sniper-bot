@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, LOGGED_OUT } from "@/lib/api";
 
 export type AuthStatus = {
   setup_required: boolean; authenticated: boolean; username: string | null; is_owner?: boolean; simple_mode?: boolean;
@@ -39,6 +39,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial auth check on mount
     void refresh();
+    const onLoggedOut = () => void refresh();
+    window.addEventListener(LOGGED_OUT, onLoggedOut);
+    return () => window.removeEventListener(LOGGED_OUT, onLoggedOut);
   }, [refresh]);
 
   return <AuthContext.Provider value={{ status, error, refresh, logout }}>{children}</AuthContext.Provider>;

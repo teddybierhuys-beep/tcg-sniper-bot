@@ -60,7 +60,7 @@ def test_telegram(request: Request, db: Session = Depends(get_db)):
     if not s.telegram_chat_id:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Enter and save your chat id first.")
     try:
-        telegram.send_text(s.telegram_chat_id, "Pokémon Sniper: test message. Telegram alerts are connected.")
+        telegram.send_text(s.telegram_chat_id, "LootTracker: test message. Telegram alerts are connected.")
     except telegram.TelegramError as e:
         s.telegram_last_error = str(e)
         db.commit()

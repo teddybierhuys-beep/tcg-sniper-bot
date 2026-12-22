@@ -92,8 +92,8 @@ def test_database_url_is_normalised_for_psycopg():
 def test_frontend_origin_defaults_to_render_address_only_when_unset():
     from app.core.config import Settings
 
-    assert Settings(render_external_url="https://x.onrender.com/").frontend_origin == "https://x.onrender.com"
-    explicit = Settings(render_external_url="https://x.onrender.com", frontend_origin="https://mine.example")
+    assert Settings(_env_file=None, render_external_url="https://x.onrender.com/").frontend_origin == "https://x.onrender.com"
+    explicit = Settings(_env_file=None, render_external_url="https://x.onrender.com", frontend_origin="https://mine.example")
     assert explicit.frontend_origin == "https://mine.example"
 
 

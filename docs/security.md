@@ -1,10 +1,37 @@
 # Security
 
-What the app protects and how. Checked in Phase 8; the tests in
-`backend/tests/test_security.py` keep these promises from silently breaking.
+What the app protects and how. Last full check: 2026-12-22, including a simulated attack on a local
+test copy (never on the live app). The tests in `backend/tests/test_security.py`,
+`test_workspaces.py` and `test_hardening.py` keep these promises from silently breaking.
+
+## Separation between businesses
+- Tables with a business's own data (stock, purchases, sales, targets, alerts, ...) are filtered per
+  business for every query (`app/database/tenancy.py`).
+- The catalogue (sets, products, EANs) and observations (shop stock, prices, market sales, scanner log)
+  have shared rows, managed by the app owner, next to rows of one business. What a customer adds is only
+  visible to that customer and never changes what others see.
+- Target prices, quantities and notes per product are stored per business (`product_plans`).
+
+## The shop scanner
+- A product link must be on the shop's own website, checked when it is saved and again before it is opened.
+- The scanner refuses private and internal addresses and does not follow redirects to another website, so
+  a link can't be used to reach the server's own network.
+- A page that only customers linked counts for those customers only. If the shop refuses that page, only
+  that page is stopped; the shop keeps working for everyone else.
+
+## Input
+- Requests larger than 256 KB are refused (413) before they are read into memory.
+- Values the database can't store give a readable message (422 or 409) instead of a server error.
+
+## Payments
+- Mollie's messages only contain a payment number; the payment itself is fetched from Mollie. A repeated or
+  late message never restarts a cancelled subscription, and switching plans ends the old subscription first.
 
 ## Login and sessions
-- One private account. Passwords are hashed with bcrypt and never returned by the API.
+- Passwords are hashed with bcrypt and never returned by the API. Longer passwords than bcrypt can read
+  (72 bytes) are hashed first, so every character counts.
+- Login takes as long for an unknown name as for a known one, so it doesn't reveal who has an account.
+- A new password logs out all devices and disables password links that are still open.
 - Sessions use a random token. Only its SHA-256 hash is stored in the database.
 - The session cookie is `HttpOnly` and `SameSite=Lax`. In production it is also `Secure`.
 - Login is rate-limited (5 attempts per minute per visitor); other routes have a general limit.
@@ -65,7 +92,7 @@ The interactive API docs (`/docs`, `/openapi.json`) are switched off in producti
 - No card numbers, CVV codes or payment credentials are stored anywhere. The app never pays.
 
 ## Dependencies
-Checked on 2026-12-15: `pip-audit -r backend/requirements.txt` and
+Checked on 2026-12-22: `pip-audit -r backend/requirements.txt` and
 `npm audit --omit=dev` both reported no known vulnerabilities. Re-run them before each deploy.
 
 ## Things you still need to do yourself

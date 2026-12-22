@@ -8,6 +8,7 @@ import { Bell, ExternalLink, Pause, Play, RefreshCw, Settings2, Zap } from "luci
 import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, PageHeader, Select, Table } from "@/components/ui";
 import { api, formatDateTime, formatMoney, timeAgo } from "@/lib/api";
+import { useAuth } from "@/components/AuthProvider";
 import { useApi } from "@/lib/useApi";
 
 type ShopStatus = {
@@ -79,6 +80,7 @@ function ScannerSettings({ shop, adapters, minInterval, onSaved, onCancel }: {
 }
 
 export default function LiveStockPage() {
+  const admin = Boolean(useAuth().status?.is_platform_admin); // how a shop is scanned is the same for everyone
   const { data: status, reload: reloadStatus } = useApi<Status>("/api/scanner/status");
   const { data: rows, error, reload: reloadRows } = useApi<StockRow[]>("/api/stock");
   const { data: notes, reload: reloadNotes } = useApi<Note[]>("/api/notifications?limit=15");
@@ -116,7 +118,7 @@ export default function LiveStockPage() {
         description="Latest known stock and price for every product–shop link. Automatic scans run only for shops whose terms allow it; everything else shows your manual checks."
         actions={<Button variant="secondary" onClick={reloadAll} className="flex items-center gap-1.5"><RefreshCw size={14} /> Refresh</Button>}
       />
-      {status && !status.scheduler_running && <Alert kind="info">The background scheduler is not running, so no automatic scans happen. Check SCHEDULER_ENABLED in backend/.env.</Alert>}
+      {status && !status.scheduler_running && <Alert kind="info">Automatic scans are off at the moment.{admin && " Check SCHEDULER_ENABLED in the server settings."}</Alert>}
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
 
       <section>
@@ -139,12 +141,12 @@ export default function LiveStockPage() {
               </dl>
               {s.last_error && <p className="mt-2 rounded bg-red-50 p-1.5 text-xs text-red-800 dark:bg-red-950/40 dark:text-red-300">{s.last_error}</p>}
               <div className="mt-3 flex flex-wrap gap-1.5">
-                <Button variant="secondary" className="flex items-center gap-1 !px-2 !py-1 text-xs" onClick={() => setConfiguring(s)}><Settings2 size={13} /> Configure</Button>
+                {admin && <Button variant="secondary" className="flex items-center gap-1 !px-2 !py-1 text-xs" onClick={() => setConfiguring(s)}><Settings2 size={13} /> Configure</Button>}
                 {(s.state === "active" || s.state === "waiting") && <>
                   <Button variant="secondary" disabled={busy === s.shop_id} className="flex items-center gap-1 !px-2 !py-1 text-xs" onClick={() => void act(s, "scan")}><Zap size={13} /> {busy === s.shop_id ? "Scanning…" : "Scan now"}</Button>
-                  <Button variant="secondary" className="flex items-center gap-1 !px-2 !py-1 text-xs" onClick={() => void act(s, "pause")}><Pause size={13} /> Pause</Button>
+                  {admin && <Button variant="secondary" className="flex items-center gap-1 !px-2 !py-1 text-xs" onClick={() => void act(s, "pause")}><Pause size={13} /> Pause</Button>}
                 </>}
-                {(s.state === "paused" || s.state === "error") && <Button variant="secondary" className="flex items-center gap-1 !px-2 !py-1 text-xs" onClick={() => void act(s, "resume")}><Play size={13} /> Resume</Button>}
+                {admin && (s.state === "paused" || s.state === "error") && <Button variant="secondary" className="flex items-center gap-1 !px-2 !py-1 text-xs" onClick={() => void act(s, "resume")}><Play size={13} /> Resume</Button>}
               </div>
             </div>
           ))}
