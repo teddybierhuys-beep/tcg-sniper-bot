@@ -184,3 +184,17 @@ def test_totp_matches_rfc6238_vector():
     secret = base64.b32encode(b"12345678901234567890").decode()
     assert totp.code_at(secret, 59) == "287082"
     assert totp.code_at(secret, 1111111109) == "081804"
+
+
+def test_export_never_contains_two_step_secrets(auth_client):
+    secret, codes = _enable(auth_client)
+    text = auth_client.get("/api/account/export").text
+    assert secret not in text and "totp_secret" not in text and "recovery_codes" not in text
+    assert not any(c in text for c in codes)
+    for kind in ("xlsx", "docx"):
+        r = auth_client.get(f"/api/account/export/{kind}")
+        assert r.status_code == 200
+        import io, zipfile
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:   # both are zip files with XML inside
+            inside = b"".join(z.read(n) for n in z.namelist())
+        assert secret.encode() not in inside and not any(c.encode() in inside for c in codes)
