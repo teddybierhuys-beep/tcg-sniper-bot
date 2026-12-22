@@ -1,9 +1,10 @@
 """Market statistics from stored observations. Only verified matches count.
 Asking prices and completed sales are always kept apart."""
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from statistics import mean, median, pstdev
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.models import MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence
@@ -31,21 +32,56 @@ def price_summary(prices: list[int]) -> dict | None:
             "volatility_pct": round(pstdev(s) / avg * 100, 1) if len(s) > 1 and avg else None}
 
 
-def market_overview(db: Session, product_id: int, days: int = 30, include_demo: bool = True) -> dict:
+class MarketData:
+    """The market figures of every product, read in a few queries. Pages that show all products use this
+    instead of asking the database for each product separately."""
+
+    def __init__(self, db: Session, days: int):
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        self.days = days
+        self.sales: dict[int, list] = defaultdict(list)
+        for r in db.execute(select(MarketSale.product_id, MarketSale.kind, MarketSale.price_cents, MarketSale.observed_at,
+                                   MarketSale.source, MarketSale.is_demo)
+                            .where(MarketSale.observed_at >= since, MarketSale.match_confidence == MatchConfidence.verified)):
+            self.sales[r.product_id].append(r)
+        newest = (select(MarketListingStats.product_id, func.max(MarketListingStats.observed_at).label("t"))
+                  .group_by(MarketListingStats.product_id).subquery())
+        self.latest_stats = {s.product_id: s for s in db.scalars(select(MarketListingStats).join(
+            newest, and_(MarketListingStats.product_id == newest.c.product_id, MarketListingStats.observed_at == newest.c.t)))}
+        self.stats: dict[int, list] = defaultdict(list)
+        for s in db.scalars(select(MarketListingStats).where(
+                MarketListingStats.observed_at >= since, MarketListingStats.match_confidence == MatchConfidence.verified)
+                .order_by(MarketListingStats.observed_at)):
+            self.stats[s.product_id].append(s)
+        self.unverified = set(db.scalars(select(MarketSale.product_id).where(
+            MarketSale.match_confidence == MatchConfidence.keyword).distinct()))
+
+
+def aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def market_overview(db: Session, product_id: int, days: int = 30, include_demo: bool = True,
+                    data: MarketData | None = None) -> dict:
     now = datetime.now(timezone.utc)
     since = now - timedelta(days=days)
-    stmt = select(MarketSale).where(MarketSale.product_id == product_id, MarketSale.observed_at >= since,
-                                    MarketSale.match_confidence == MatchConfidence.verified)
+    if data is not None:
+        rows = [r for r in data.sales.get(product_id, ()) if days >= data.days or aware(r.observed_at) >= since]
+    else:
+        rows = db.scalars(select(MarketSale).where(MarketSale.product_id == product_id, MarketSale.observed_at >= since,
+                                                   MarketSale.match_confidence == MatchConfidence.verified)).all()
     if not include_demo:
-        stmt = stmt.where(MarketSale.is_demo.is_(False))
-    rows = db.scalars(stmt).all()
+        rows = [r for r in rows if not r.is_demo]
     sales = [r for r in rows if r.kind == MarketPriceKind.completed_sale]
     asks = [r for r in rows if r.kind == MarketPriceKind.asking]
     latest = max((r.observed_at for r in rows), default=None)
-    stats = db.scalars(select(MarketListingStats).where(MarketListingStats.product_id == product_id)
-                       .order_by(MarketListingStats.observed_at.desc()).limit(1)).first()
-    unverified = db.scalar(select(MarketSale.id).where(MarketSale.product_id == product_id,
-                                                       MarketSale.match_confidence == MatchConfidence.keyword).limit(1))
+    if data is not None:
+        stats, unverified = data.latest_stats.get(product_id), product_id in data.unverified
+    else:
+        stats = db.scalars(select(MarketListingStats).where(MarketListingStats.product_id == product_id)
+                           .order_by(MarketListingStats.observed_at.desc()).limit(1)).first()
+        unverified = db.scalar(select(MarketSale.id).where(MarketSale.product_id == product_id, MarketSale.match_confidence
+                                                           == MatchConfidence.keyword).limit(1)) is not None
     return {
         "window_days": days,
         "completed_sales": price_summary([r.price_cents for r in sales]),
@@ -56,6 +92,6 @@ def market_overview(db: Session, product_id: int, days: int = 30, include_demo: 
             "source": stats.source, "observed_at": _iso(stats.observed_at), "listing_count": stats.listing_count,
             "lowest_cents": stats.lowest_cents, "highest_cents": stats.highest_cents, "median_cents": stats.median_cents,
             "match_confidence": stats.match_confidence.value},
-        "has_unverified": unverified is not None,
+        "has_unverified": unverified,
         "includes_demo": any(r.is_demo for r in rows),
     }

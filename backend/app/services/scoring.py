@@ -4,6 +4,7 @@ Every component has a maximum, a score and a plain-language reason. Market value
 only from verified *completed sales*; asking prices never make a product look valuable.
 Without enough sales data the status is capped, so a product can't be "Excellent" by guesswork.
 """
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.models import (
     MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence, Product, Shop, StockStatus, UserSettings,
 )
-from app.services.market import market_overview
+from app.services.market import MarketData, market_overview
 from app.services.overview import latest_snapshots
 from app.services.profit import ProfitInput, calculate
 
@@ -63,8 +64,9 @@ def resale_scenarios(product: Product, market: dict) -> dict | None:
     return None
 
 
-def evaluate(db: Session, product: Product, settings: UserSettings, snapshots=None) -> dict:
-    market = market_overview(db, product.id, 30)
+def evaluate(db: Session, product: Product, settings: UserSettings, snapshots=None,
+             data: MarketData | None = None) -> dict:
+    market = market_overview(db, product.id, 30, data=data)
     purchase = best_purchase(db, product, snapshots)
     scen = resale_scenarios(product, market)
     result = {"product_id": product.id, "product": product.name, "language": product.language,
@@ -108,7 +110,7 @@ def evaluate(db: Session, product: Product, settings: UserSettings, snapshots=No
         add("volatility", "Price stability", 10, 0, "Needs at least 2 completed sales", False)
     add("availability", "Can buy now", 5, 1 if purchase["actual"] else 0,
         purchase["basis"])
-    trend = _listing_trend(db, product.id)
+    trend = _listing_trend(db, product.id, data=data)
     if trend is None:
         add("saturation", "Market saturation", 5, 0, "No listing-count history yet", False)
     else:
@@ -145,9 +147,9 @@ def evaluate(db: Session, product: Product, settings: UserSettings, snapshots=No
     return result
 
 
-def _listing_trend(db: Session, product_id: int, days: int = 30) -> float | None:
+def _listing_trend(db: Session, product_id: int, days: int = 30, data: MarketData | None = None) -> float | None:
     since = datetime.now(timezone.utc) - timedelta(days=days)
-    rows = db.scalars(select(MarketListingStats).where(
+    rows = data.stats.get(product_id, ()) if data is not None else db.scalars(select(MarketListingStats).where(
         MarketListingStats.product_id == product_id, MarketListingStats.observed_at >= since,
         MarketListingStats.match_confidence == MatchConfidence.verified).order_by(MarketListingStats.observed_at)).all()
     if len(rows) < 2 or rows[0].listing_count == 0:
@@ -156,9 +158,12 @@ def _listing_trend(db: Session, product_id: int, days: int = 30) -> float | None
 
 
 def evaluate_all(db: Session, settings: UserSettings, monitored_only: bool = False) -> list[dict]:
-    snaps = latest_snapshots(db)
+    snaps = defaultdict(list)
+    for s in latest_snapshots(db):
+        snaps[s.product_id].append(s)
+    data = MarketData(db, 30)
     stmt = select(Product)
     if monitored_only:
         stmt = stmt.where(Product.is_monitored)
-    results = [evaluate(db, p, settings, snaps) for p in db.scalars(stmt).all()]
+    results = [evaluate(db, p, settings, snaps[p.id], data) for p in db.scalars(stmt).all()]
     return sorted(results, key=lambda r: r["score"], reverse=True)

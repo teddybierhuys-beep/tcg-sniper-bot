@@ -16,7 +16,7 @@ from app.models import (
     MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence, PriceHistory, PriceKind, Product, Shop, User,
 )
 from app.services.bootstrap import get_or_create_settings
-from app.services.market import market_overview
+from app.services.market import MarketData, market_overview
 from app.services.market_refresh import refresh_from_ebay
 from app.services.profit import ProfitInput, calculate
 from app.services.scoring import evaluate, evaluate_all
@@ -63,10 +63,10 @@ def sources() -> dict:
 
 @router.get("/market")
 def market_list(db: Session = Depends(get_db), days: int = Query(default=30, ge=1, le=3650)) -> list[dict]:
-    out = []
+    out, data = [], MarketData(db, days)
     for p in db.scalars(select(Product).order_by(Product.priority, Product.name)).all():
         out.append({"product_id": p.id, "product": p.name, "language": p.language, "is_monitored": p.is_monitored,
-                    "is_demo": p.is_demo, **market_overview(db, p.id, days)})
+                    "is_demo": p.is_demo, **market_overview(db, p.id, days, data=data)})
     return out
 
 

@@ -17,6 +17,7 @@ from app.schemas.catalog import (
     ProductPatch, WatchlistIn, WatchlistOut,
 )
 from app.services import plans
+from app.services.overview import latest_snapshots
 from app.services.matching import MatchCandidate, match_product, normalize_code, normalize_gtin
 
 router = APIRouter(prefix="/api", tags=["products"], dependencies=[Depends(get_current_user)])
@@ -28,18 +29,24 @@ def _last_check(db: Session, product_id: int, shop_id: int) -> dict | None:
                      .order_by(StockSnapshot.observed_at.desc()).limit(1))
     if snap is None:
         return None
+    return _check_out(snap)
+
+
+def _check_out(snap: StockSnapshot) -> dict:
     return {"observed_at": snap.observed_at, "stock_status": snap.stock_status.value,
             "price_cents": snap.price_cents, "source": snap.source, "is_demo": snap.is_demo}
 
 
-def _watch_out(db: Session, w: ProductWatchlist) -> WatchlistOut:
+def _watch_out(db: Session, w: ProductWatchlist, checks: dict | None = None) -> WatchlistOut:
     return WatchlistOut(id=w.id, product_id=w.product_id, shop_id=w.shop_id, shop_name=w.shop.name,
                         shop_monitoring_method=w.shop.monitoring_method, product_url=w.product_url,
                         is_active=w.is_active, max_per_order=w.max_per_order, notes=w.notes,
-                        last_check=_last_check(db, w.product_id, w.shop_id))
+                        last_check=_last_check(db, w.product_id, w.shop_id) if checks is None
+                        else checks.get((w.product_id, w.shop_id)))
 
 
-def _out(db: Session, p: Product, user: User) -> ProductOut:
+def _out(db: Session, p: Product, user: User, checks: dict | None = None) -> ProductOut:
+    """checks: the latest check per (product, shop), when a whole list is shown."""
     out = ProductOut.model_validate(p, from_attributes=True)
     out.editable = may_edit(user, p)
     out.own = p.workspace_id is not None
@@ -49,7 +56,7 @@ def _out(db: Session, p: Product, user: User) -> ProductOut:
     out.ean = next((i.value for i in p.identifiers if i.kind == "gtin" and i.shop_id is None), None)
     out.product_code = next((i.value for i in p.identifiers if i.kind == "product_code" and i.shop_id is None), None)
     out.identifiers = [IdentifierOut.model_validate(i) for i in p.identifiers]
-    out.watchlists = [_watch_out(db, w) for w in p.watchlists]
+    out.watchlists = [_watch_out(db, w, checks) for w in p.watchlists]
     return out
 
 
@@ -168,7 +175,8 @@ def list_products(
     if monitored is not None:
         stmt = stmt.where(Product.is_monitored == monitored)
     stmt = stmt.order_by(Product.priority, Product.name)
-    return [_out(db, p, user) for p in db.scalars(stmt).all()]
+    checks = {(s.product_id, s.shop_id): _check_out(s) for s in latest_snapshots(db)}
+    return [_out(db, p, user, checks) for p in db.scalars(stmt).all()]
 
 
 @router.get("/products/{product_id}", response_model=ProductOut)

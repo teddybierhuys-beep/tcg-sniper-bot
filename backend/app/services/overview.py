@@ -21,7 +21,7 @@ def _iso(dt: datetime | None) -> str | None:
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).isoformat()
 
 
-def latest_snapshots(db: Session):
+def latest_snapshots(db: Session) -> list[StockSnapshot]:
     """Most recent snapshot for every (product, shop) pair."""
     latest = (
         select(StockSnapshot.product_id, StockSnapshot.shop_id, func.max(StockSnapshot.observed_at).label("t"))
@@ -132,7 +132,7 @@ def build_overview(db: Session, days: int = 30) -> dict:
     counts["opportunities_include_demo"] = any(e["is_demo"] for e in good)
     potential = 0
     for e in good:
-        p = db.get(Product, e["product_id"])
+        p = db.get(Product, e["product_id"])   # already loaded by evaluate_all
         potential += e["scenarios"]["normal"]["net_profit_per_unit_cents"] * max(p.desired_quantity or 1, 1)
     counts["potential_profit_cents"] = potential
 

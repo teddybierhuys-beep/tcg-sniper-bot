@@ -10,13 +10,14 @@ from itertools import groupby
 from statistics import median
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import (
     MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence, Product, PurchaseHistory, SaleRecord, Shop,
     StockSnapshot, StockStatus,
 )
+from app.services.market import MarketData
 
 AMS = ZoneInfo("Europe/Amsterdam")
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -99,18 +100,32 @@ def restock_overview(db: Session) -> list[dict]:
 
 
 # ---------- market saturation ----------
-def saturation(db: Session, product: Product, now: datetime | None = None) -> dict:
+def _units_on_hand(db: Session, product_id: int | None = None) -> dict[int, int]:
+    """Units bought minus units sold, per product."""
+    bought = select(PurchaseHistory.product_id, func.sum(PurchaseHistory.quantity)).group_by(PurchaseHistory.product_id)
+    sold = (select(PurchaseHistory.product_id, func.sum(SaleRecord.quantity))
+            .join(SaleRecord, SaleRecord.lot_id == PurchaseHistory.id).group_by(PurchaseHistory.product_id))
+    if product_id is not None:
+        bought, sold = (q.where(PurchaseHistory.product_id == product_id) for q in (bought, sold))
+    minus = {pid: n for pid, n in db.execute(sold)}
+    return {pid: int(n) - int(minus.get(pid, 0)) for pid, n in db.execute(bought)}
+
+
+def saturation(db: Session, product: Product, now: datetime | None = None, data: MarketData | None = None,
+               units: dict[int, int] | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     reasons: list[str] = []
-    stats = db.scalars(select(MarketListingStats).where(
-        MarketListingStats.product_id == product.id, MarketListingStats.match_confidence == MatchConfidence.verified,
-        MarketListingStats.observed_at >= now - timedelta(days=60)).order_by(MarketListingStats.observed_at)).all()
-    sales = db.scalars(select(MarketSale).where(
-        MarketSale.product_id == product.id, MarketSale.kind == MarketPriceKind.completed_sale,
-        MarketSale.match_confidence == MatchConfidence.verified, MarketSale.observed_at >= now - timedelta(days=28))).all()
-    asks = db.scalars(select(MarketSale).where(
-        MarketSale.product_id == product.id, MarketSale.kind == MarketPriceKind.asking,
-        MarketSale.match_confidence == MatchConfidence.verified, MarketSale.observed_at >= now - timedelta(days=14))).all()
+    if data is not None:
+        stats, seen = data.stats.get(product.id, []), data.sales.get(product.id, [])
+    else:
+        stats = db.scalars(select(MarketListingStats).where(
+            MarketListingStats.product_id == product.id, MarketListingStats.match_confidence == MatchConfidence.verified,
+            MarketListingStats.observed_at >= now - timedelta(days=60)).order_by(MarketListingStats.observed_at)).all()
+        seen = db.scalars(select(MarketSale).where(
+            MarketSale.product_id == product.id, MarketSale.match_confidence == MatchConfidence.verified,
+            MarketSale.observed_at >= now - timedelta(days=28))).all()
+    sales = [s for s in seen if s.kind == MarketPriceKind.completed_sale and _aware(s.observed_at) >= now - timedelta(days=28)]
+    asks = [s for s in seen if s.kind == MarketPriceKind.asking and _aware(s.observed_at) >= now - timedelta(days=14)]
 
     recent = [s for s in sales if _aware(s.observed_at) >= now - timedelta(days=14)]
     earlier = [s for s in sales if _aware(s.observed_at) < now - timedelta(days=14)]
@@ -127,10 +142,7 @@ def saturation(db: Session, product: Product, now: datetime | None = None) -> di
     if recent and asks:
         sale_med, ask_med = median(s.price_cents for s in recent), median(a.price_cents for a in asks)
         ask_gap = round((ask_med - sale_med) / sale_med * 100, 1) if sale_med else None
-    own = 0
-    for lot in db.scalars(select(PurchaseHistory).where(PurchaseHistory.product_id == product.id)).all():
-        sold = sum(s.quantity for s in db.scalars(select(SaleRecord).where(SaleRecord.lot_id == lot.id)).all())
-        own += lot.quantity - sold
+    own = (units if units is not None else _units_on_hand(db, product.id)).get(product.id, 0)
 
     points = 0
     if weeks_supply is not None:
@@ -169,5 +181,6 @@ def saturation(db: Session, product: Product, now: datetime | None = None) -> di
 
 def saturation_overview(db: Session) -> list[dict]:
     order = {"high": 0, "medium": 1, "low": 2, "unknown": 3}
-    rows = [saturation(db, p) for p in db.scalars(select(Product)).all()]
+    data, units = MarketData(db, 60), _units_on_hand(db)
+    rows = [saturation(db, p, data=data, units=units) for p in db.scalars(select(Product)).all()]
     return sorted(rows, key=lambda r: (order[r["level"]], r["product"]))

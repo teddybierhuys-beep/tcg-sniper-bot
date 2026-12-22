@@ -310,3 +310,37 @@ def test_overview_counts_per_day(db, shop):
     from app.services.overview import build_overview
     days = build_overview(db)["charts"]["stock_availability"]
     assert sum(d["observations"] for d in days) == 3 and sum(d["in_stock"] for d in days) == 2
+
+
+def test_cleanup_removes_only_old_log_lines_and_expired_logins(db, shop):
+    from app.models import ScanResult, UserSession
+    from app.services.scheduler import _cleanup_job
+    set_workspace(db, None)
+    now = datetime.now(timezone.utc)
+    for days in (1, 200):
+        db.add(ScannerLog(shop_id=shop.id, started_at=now - timedelta(days=days), result=ScanResult.success))
+    db.commit()
+    _cleanup_job()
+    assert db.query(ScannerLog).count() == 1 and db.query(UserSession).count() == 0
+
+
+def test_lists_give_the_same_answer_as_one_product(auth_client, shop):
+    """Lists read everything at once, the page of one product reads only that product."""
+    for i in range(3):
+        pid = auth_client.post("/api/products", json={"name": f"P{i}", "language": "EN", "expected_resale_cents": 9000,
+                                                      "target_price_cents": 4000}).json()["id"]
+        for price in range(i * 3):
+            auth_client.post(f"/api/market/{pid}/observations", json={
+                "source": "other", "kind": "completed_sale" if price % 2 else "asking", "price_cents": 7000 + price * 100})
+        w = auth_client.post(f"/api/products/{pid}/watchlists", json={"shop_id": shop.id}).json()
+        for price in range(i):
+            auth_client.post(f"/api/watchlists/{w['id']}/manual-check", json={"stock_status": "in_stock", "price_cents": 5000 + price})
+    for p in auth_client.get("/api/products").json():
+        assert p == auth_client.get(f"/api/products/{p['id']}").json()
+    for o in auth_client.get("/api/opportunities").json():
+        assert o == auth_client.get(f"/api/opportunities/{o['product_id']}").json()
+    for m in auth_client.get("/api/market").json():
+        one = auth_client.get(f"/api/market/{m['product_id']}").json()
+        assert {k: v for k, v in m.items() if k in one} == {k: v for k, v in one.items() if k in m}
+    stock = auth_client.get("/api/stock").json()
+    assert sorted(s["observations"] for s in stock) == [0, 1, 2]

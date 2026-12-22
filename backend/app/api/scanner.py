@@ -143,14 +143,15 @@ def live_stock(db: Session = Depends(get_db)) -> list[dict]:
     """Every product-shop link with its latest observation."""
     rows = db.execute(select(ProductWatchlist, Product, Shop).join(Product, Product.id == ProductWatchlist.product_id)
                       .join(Shop, Shop.id == ProductWatchlist.shop_id).order_by(Product.priority, Product.name, Shop.name)).all()
+    counts = {(pid, sid): n for pid, sid, n in db.execute(
+        select(StockSnapshot.product_id, StockSnapshot.shop_id, func.count()).group_by(
+            StockSnapshot.product_id, StockSnapshot.shop_id))}
     out = []
     for w, p, s in rows:
         snaps = db.scalars(select(StockSnapshot).where(StockSnapshot.product_id == p.id, StockSnapshot.shop_id == s.id)
                            .order_by(StockSnapshot.observed_at.desc()).limit(2)).all()
         last = snaps[0] if snaps else None
         prev = snaps[1] if len(snaps) > 1 else None
-        observations = db.scalar(select(func.count(StockSnapshot.id)).where(
-            StockSnapshot.product_id == p.id, StockSnapshot.shop_id == s.id))
         state, why = scanner_state(s)
         out.append({
             "watch_id": w.id, "product_id": p.id, "product": p.name, "language": p.language, "shop_id": s.id,
@@ -162,7 +163,7 @@ def live_stock(db: Session = Depends(get_db)) -> list[dict]:
             "price_cents": last.price_cents if last else None,
             "previous_price_cents": prev.price_cents if prev else None,
             "observed_at": _iso(last.observed_at) if last else None, "source": last.source if last else None,
-            "observations": observations, "is_demo": bool(last and last.is_demo) or p.is_demo,
+            "observations": counts.get((p.id, s.id), 0), "is_demo": bool(last and last.is_demo) or p.is_demo,
         })
     return out
 
