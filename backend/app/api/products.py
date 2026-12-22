@@ -16,7 +16,7 @@ from app.schemas.catalog import (
     CategoryIn, CategoryOut, IdentifierIn, IdentifierOut, ManualCheckIn, MatchIn, ProductIn, ProductOut,
     ProductPatch, WatchlistIn, WatchlistOut,
 )
-from app.services import plans
+from app.services import plans, product_search
 from app.services.overview import latest_snapshots
 from app.services.matching import MatchCandidate, match_product, normalize_code, normalize_gtin
 
@@ -162,9 +162,11 @@ def list_products(
     stmt = select(Product).options(
         selectinload(Product.identifiers), selectinload(Product.watchlists).selectinload(ProductWatchlist.shop),
         selectinload(Product.set), selectinload(Product.category))
-    if q:
+    rank: dict[int, int] = {}
+    if q:   # exact text first, then what the description could mean, best first
         like = f"%{q}%"
-        stmt = stmt.where(or_(Product.name.ilike(like),
+        rank = {h.item.id: i for i, h in enumerate(product_search.search(db, q, include_pages=False).products)}
+        stmt = stmt.where(or_(Product.name.ilike(like), Product.id.in_(rank),
                               Product.identifiers.any(ProductIdentifier.value.ilike(like))))
     if set_id is not None:
         stmt = stmt.where(Product.set_id == set_id)
@@ -176,7 +178,10 @@ def list_products(
         stmt = stmt.where(Product.is_monitored == monitored)
     stmt = stmt.order_by(Product.priority, Product.name)
     checks = {(s.product_id, s.shop_id): _check_out(s) for s in latest_snapshots(db)}
-    return [_out(db, p, user, checks) for p in db.scalars(stmt).all()]
+    found = db.scalars(stmt).all()
+    if q:
+        found = sorted(found, key=lambda p: -1 if q.lower() in p.name.lower() else rank.get(p.id, -1))
+    return [_out(db, p, user, checks) for p in found]
 
 
 @router.get("/products/{product_id}", response_model=ProductOut)

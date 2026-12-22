@@ -31,6 +31,10 @@ or pays on its own: every order is confirmed by you.
   - *Shops & links*: link a product to shops with its product page URL and per-order limit.
   - *Record check*: until automatic scanning exists, open the link and record stock and price
     yourself. This is stored as real data (source "manual") and shows on the Overview.
+- **Search by description** – on the start screen and in the Product Manager: describe a product in
+  your own words (Dutch, English, some German; typing mistakes are fine), e.g. *blikje met de
+  vuurdraak*. Works without an AI service; the words it knows are in
+  `backend/app/services/search_words.py`.
 - **Shop Manager** – retailers with monitoring method, status, terms notes and rules/limits
   (max per order, no resale, no automation, ...). A starter list of NL/EU retailers can be
   added with one click; all start as *Unverified* (Pokémon Center as *No automation*).

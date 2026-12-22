@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Bell, ExternalLink, Rocket, ShoppingBag, Sparkles, Store, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { ProductFinder } from "@/components/products/ProductFinder";
 import { WhatnotCard } from "@/components/simple/WhatnotCard";
 import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, Select, Table } from "@/components/ui";
 import { api, centsToEuros, eurosToCents, formatMoney, timeAgo } from "@/lib/api";
@@ -332,6 +333,8 @@ export default function SimplePage() {
         )}
       </Card>
 
+      <ProductFinder renderPage={(p) => <NewPage key={p.id} page={p} onDone={() => void reload()} />} />
+
       <Card title="Product volgen" subtitle="Plak de link van een productpagina. Je krijgt een melding zodra het op voorraad komt."
         action={<Bell size={18} className="text-zinc-400" aria-hidden />}>
         <WatchLink onDone={() => void reload()} />
@@ -390,13 +393,13 @@ export default function SimplePage() {
   );
 }
 
-function NewPage({ page, onDone }: { page: Home["new_pages"][number]; onDone: () => void }) {
+function NewPage({ page, onDone }: { page: Omit<Home["new_pages"][number], "first_seen_at"> & { first_seen_at?: string }; onDone: () => void }) {
   const { msg, busy, run } = useAction();
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
       <div>
         <div className="font-medium">{page.name}</div>
-        <div className="text-xs text-zinc-500">{page.shop} · {timeAgo(page.first_seen_at)}</div>
+        <div className="text-xs text-zinc-500">{page.shop}{page.first_seen_at && ` · ${timeAgo(page.first_seen_at)}`}</div>
         {msg && <div className="mt-1"><Alert kind={msg.kind}>{msg.text}</Alert></div>}
       </div>
       <div className="flex gap-2">

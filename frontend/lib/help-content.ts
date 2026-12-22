@@ -61,6 +61,7 @@ const NL: HelpContent = {
         "Druk op Volgen. Vanaf nu kijkt de app zelf of het op voorraad is.",
       ],
       tips: [
+        "Weet je de naam niet precies? Omschrijf het bij Product zoeken in je eigen woorden, bijvoorbeeld: blikje met de vuurdraak.",
         "Komt het op voorraad, dan staat het bij Nu op voorraad en krijg je een melding. Tik op de groene knop en koop het zelf in de webshop.",
         "De app koopt nooit iets voor je. Houd je aan het maximum per klant van de winkel.",
       ],
@@ -204,6 +205,7 @@ const EN: HelpContent = {
         "Press Follow (Volgen). From now on the app checks the stock by itself.",
       ],
       tips: [
+        "Not sure of the name? Describe it in your own words under Search product (Product zoeken), for example: tin with the fire dragon.",
         "When it comes into stock, it appears under In stock now and you get an alert. Tap the green button and buy it yourself in the web shop.",
         "The app never buys anything for you. Respect the shop's limit per customer.",
       ],
@@ -347,6 +349,7 @@ const DE: HelpContent = {
         "Drücke Beobachten (Volgen). Ab jetzt prüft die App den Bestand selbst.",
       ],
       tips: [
+        "Name nicht genau bekannt? Beschreibe das Produkt unter Produkt suchen (Product zoeken) mit eigenen Worten, zum Beispiel: Blechdose mit Feuerdrache.",
         "Kommt es auf Lager, steht es unter Jetzt auf Lager und du bekommst eine Meldung. Tippe auf den grünen Button und kaufe es selbst im Webshop.",
         "Die App kauft nie etwas für dich. Halte dich an das Limit pro Kunde des Shops.",
       ],

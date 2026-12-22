@@ -11,7 +11,7 @@ from sqlalchemy.exc import DataError, IntegrityError
 
 from app.api import (
     acquisition, admin, auth, billing, demo, health, intel, inventory, market, overview, products, purchases, releases, scanner, settings,
-    sets, shops, simple, team, whatnot, platforms, legal, feedback, waitlist,
+    sets, shops, simple, team, whatnot, platforms, legal, feedback, waitlist, search,
 )
 from app.core.config import get_settings, production_problems
 from app.core.middleware import BodyLimitMiddleware, SecurityMiddleware
@@ -78,7 +78,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=500, content={"detail": "Internal error. Check the server log."})
 
     for module in (health, auth, settings, overview, demo, sets, products, shops, releases, scanner, market,
-                   purchases, acquisition, inventory, intel, team, simple, whatnot, platforms, billing, admin, legal, feedback, waitlist):
+                   purchases, acquisition, inventory, intel, team, simple, whatnot, platforms, billing, admin, legal, feedback, waitlist, search):
         app.include_router(module.router)
     return app
 
