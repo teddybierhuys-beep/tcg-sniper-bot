@@ -153,7 +153,8 @@ const NL: HelpContent = {
       title: "10. Abonnement en je gegevens",
       steps: [
         "Bij Abonnement zie je je huidige abonnement en tot wanneer je proefperiode loopt.",
-        "Daar kun je ook al je gegevens downloaden, of je account helemaal verwijderen.",
+        "Daar download je je hele administratie als Excel-bestand (alles) en als Word-bestand (overzicht om te lezen of te printen). Dat kan ook nog als je hebt opgezegd.",
+        "Wil je helemaal weg? Download eerst je administratie en verwijder daarna je account. Na het verwijderen is alles gewist.",
       ],
     },
   ],
@@ -295,7 +296,8 @@ const EN: HelpContent = {
       title: "10. Subscription and your data",
       steps: [
         "Under Subscription (Abonnement) you see your current plan and when your trial ends.",
-        "There you can also download all your data, or delete your account completely.",
+        "There you can download all your records as an Excel file (everything) and a Word file (a summary to read or print). This still works after you cancel. The files are in Dutch.",
+        "Leaving for good? Download your records first, then delete your account. Deleting erases everything.",
       ],
     },
   ],
@@ -437,7 +439,8 @@ const DE: HelpContent = {
       title: "10. Abo und deine Daten",
       steps: [
         "Unter Abo (Abonnement) siehst du dein aktuelles Abo und wann deine Testphase endet.",
-        "Dort kannst du auch alle deine Daten herunterladen oder dein Konto komplett löschen.",
+        "Dort lädst du deine ganze Verwaltung als Excel-Datei (alles) und als Word-Datei (Übersicht zum Lesen oder Drucken) herunter. Das geht auch noch nach der Kündigung. Die Dateien sind auf Niederländisch.",
+        "Willst du ganz weg? Lade zuerst deine Verwaltung herunter und lösche danach dein Konto. Beim Löschen wird alles entfernt.",
       ],
     },
   ],

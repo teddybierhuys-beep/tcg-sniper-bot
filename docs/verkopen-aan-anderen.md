@@ -54,6 +54,14 @@ precieze tekst. Verwijdert een klant zijn account, dan verdwijnt dit bewijs ook.
 **Tekst wijzigen.** Pas de tekst aan en verhoog `TERMS_VERSION` in `backend/app/services/terms.py`.
 Iedereen moet dan opnieuw akkoord gaan. Meld belangrijke wijzigingen 30 dagen van tevoren (artikel 11).
 
+## Administratie meenemen bij opzeggen
+
+De eigenaar van een account downloadt op de abonnementspagina de hele administratie als Excel (alles)
+en Word (overzicht). Bij opzeggen en bij account verwijderen vraagt de app er zelf om. Het werkt ook
+na de proefperiode of het abonnement, tot het account verwijderd is. Code:
+`backend/app/services/administration/`. Komt er een tabel met klantgegevens bij, dan hoort die ook in
+`collect.py`; een test controleert dat.
+
 ## Betaalde hosting
 
 Zie `deploy/render-betaald.yaml`. Nog niet actief.
