@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AccountDetails } from "@/components/AccountDetails";
 import { AdministrationDownload } from "@/components/AdministrationDownload";
 import { useAuth } from "@/components/AuthProvider";
 import { Modal } from "@/components/Modal";
@@ -190,9 +191,10 @@ export default function BillingPage() {
       )}
 
       {data.is_owner && (
-        <Card title="Je gegevens" subtitle="Volgens de privacywet (AVG) kun je je gegevens altijd meenemen of laten wissen.">
+        <Card title="Je gegevens" subtitle="Volgens de privacywet (AVG) kun je je gegevens altijd aanpassen, meenemen of laten wissen.">
           <div className="space-y-4 text-sm">
-            <div className="space-y-2">
+            <AccountDetails onSaved={reload} />
+            <div className="space-y-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
               <p><b>Je administratie downloaden.</b> Dit kan altijd, ook als je hebt opgezegd.</p>
               <AdministrationDownload />
               <button type="button" disabled={busy} onClick={() => void exportData()} className="text-xs text-zinc-500 hover:underline">
