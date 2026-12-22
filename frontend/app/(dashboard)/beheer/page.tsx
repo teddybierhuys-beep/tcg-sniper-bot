@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/Modal";
-import { Alert, Badge, Button, Card, Input, PageHeader, Select, Table, Textarea } from "@/components/ui";
-import { api } from "@/lib/api";
+import { Alert, Badge, Button, Card, Input, LoadError, Loading, PageHeader, Select, Table, Textarea } from "@/components/ui";
+import { api, parseTime } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
 type Customer = {
@@ -14,7 +14,7 @@ type Customer = {
 };
 
 function d(iso: string | null) {
-  return iso ? new Intl.DateTimeFormat("nl-NL", { dateStyle: "medium" }).format(new Date(iso)) : "—";
+  return iso ? new Intl.DateTimeFormat("nl-NL", { dateStyle: "medium" }).format(parseTime(iso)) : "—";
 }
 
 /** The app owner's overview of all businesses that use the app. Shows counts only, never their data. */
@@ -24,7 +24,7 @@ export default function AdminPage() {
 
   const [removing, setRemoving] = useState<Customer | null>(null);
   const now = useNow();
-  const overdue = data?.workspaces.filter((w) => w.delete_after && now && new Date(w.delete_after).getTime() <= now) ?? [];
+  const overdue = data?.workspaces.filter((w) => w.delete_after && now && parseTime(w.delete_after).getTime() <= now) ?? [];
 
   async function remove(w: Customer) {
     await api(`/api/admin/workspaces/${w.id}/delete`, { method: "POST", body: JSON.stringify({ confirm_name: w.name }) });
@@ -215,7 +215,8 @@ function FeedbackInbox() {
   return (
     <Card title={`Feedback van klanten${data ? ` (${data.open} open)` : ""}`}
       subtitle="Je antwoord verschijnt bij de klant op de feedbackpagina.">
-      {error && <Alert>{error}</Alert>}
+      {error && <LoadError text={error} retry={reload} />}
+      {!data && !error && <Loading />}
       {data && data.items.length === 0 && <p className="text-sm text-zinc-500">Nog geen feedback ontvangen.</p>}
       <ul className="space-y-3">{data?.items.map((f) => <FeedbackItem key={f.id} f={f} onSaved={reload} />)}</ul>
     </Card>

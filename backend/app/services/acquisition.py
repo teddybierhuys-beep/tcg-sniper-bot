@@ -37,18 +37,18 @@ def candidates(db: Session, product: Product) -> tuple[list[dict], list[dict]]:
         shop = db.get(Shop, snap.shop_id)
         if snap.stock_status != StockStatus.in_stock or snap.price_cents is None:
             excluded.append({"shop_id": shop.id, "shop": shop.name,
-                             "reason": f"Not in stock ({snap.stock_status.value.replace('_', ' ')})"})
+                             "reason": "Niet op voorraad"})
             continue
         flags = restriction_flags(shop)
         if "no_resale" in flags:
-            excluded.append({"shop_id": shop.id, "shop": shop.name, "reason": "Shop terms forbid buying for resale"})
+            excluded.append({"shop_id": shop.id, "shop": shop.name, "reason": "Doorverkopen mag niet van deze winkel"})
             continue
         limit, reason = shop_limit(db, product, shop)
         cap = limit
         if snap.quantity is not None:
             cap = snap.quantity if cap is None else min(cap, snap.quantity)
             if limit is None or snap.quantity < limit:
-                reason = f"{snap.quantity} shown in stock"
+                reason = f"{snap.quantity} op voorraad"
         age = (now - _aware(snap.observed_at)).total_seconds() / 60
         usable.append({"shop": shop, "price": snap.price_cents, "cap": cap, "reason": reason,
                        "stale": age > STOCK_FRESH_MINUTES, "age_min": round(age), "is_demo": snap.is_demo or shop.is_demo,
@@ -60,14 +60,14 @@ def candidates(db: Session, product: Product) -> tuple[list[dict], list[dict]]:
 def build(db: Session, settings: UserSettings, product: Product, desired: int, strategy: str = "cheapest") -> dict:
     """Compute a plan without saving it."""
     if strategy not in STRATEGIES:
-        raise WorkflowError(f"Unknown strategy '{strategy}'")
+        raise WorkflowError("Onbekende voorkeur.")
     usable, excluded = candidates(db, product)
     warnings: list[str] = []
 
     target = desired
     room = product_quantity_room(db, product)
     if room is not None and room < target:
-        warnings.append(f"Your maximum quantity leaves room for {room} more (you asked for {desired}).")
+        warnings.append(f"Volgens je maximum kunnen er nog {room} bij (je vroeg {desired}).")
         target = room
     budget = budget_status(db, settings)
     budget_left = budget["remaining_cents"]
@@ -100,13 +100,13 @@ def build(db: Session, settings: UserSettings, product: Product, desired: int, s
         remaining -= qty
         notes = []
         if c["stale"]:
-            notes.append(f"stock checked {c['age_min']} min ago: check again")
+            notes.append(f"{c['age_min']} min geleden gecontroleerd: kijk opnieuw")
         if c["business_only"]:
-            notes.append("business customers only")
+            notes.append("alleen voor bedrijven")
         if c["manual_only"]:
-            notes.append("manual-link shop")
+            notes.append("zelf controleren")
         if c["cap"] is None:
-            notes.append("no purchase limit recorded")
+            notes.append("geen limiet bekend")
         lines.append({"shop_id": c["shop"].id, "shop": c["shop"].name, "quantity": qty, "unit_price_cents": c["price"],
                       "shipping_cents": ship, "line_total_cents": sub + ship, "limit_quantity": c["cap"],
                       "limit_reason": c["reason"], "is_demo": c["is_demo"], "notes": notes})
@@ -114,13 +114,13 @@ def build(db: Session, settings: UserSettings, product: Product, desired: int, s
     units = sum(line["quantity"] for line in lines)
     if remaining > 0 and target > 0:
         if budget_left is not None or max_purchase is not None:
-            warnings.append(f"Could only plan {units} of {target}: limited by shop limits, stock and/or your budget.")
+            warnings.append(f"Er zijn er maar {units} van de {target} te plannen door limieten, voorraad of je budget.")
         else:
-            warnings.append(f"Could only plan {units} of {target}: not enough shops with stock within their limits.")
+            warnings.append(f"Er zijn er maar {units} van de {target} te plannen: te weinig winkels met voorraad binnen hun limiet.")
     if not usable:
-        warnings.append("No shop currently shows this product in stock.")
-    if any(line["notes"] and "no purchase limit recorded" in line["notes"] for line in lines):
-        warnings.append("Some shops have no recorded purchase limit: check the product page before buying.")
+        warnings.append("Dit product is nu bij geen enkele winkel op voorraad.")
+    if any(line["notes"] and "geen limiet bekend" in line["notes"] for line in lines):
+        warnings.append("Van sommige winkels is geen limiet bekend. Kijk op de productpagina voordat je koopt.")
 
     shipping_total = sum(line["shipping_cents"] for line in lines)
     profit = None
@@ -133,7 +133,7 @@ def build(db: Session, settings: UserSettings, product: Product, desired: int, s
         "avg_unit_cost_cents": round(spend / units) if units else None,
         "expected_profit_cents": profit["net_profit_cents"] if profit else None,
         "expected_roi_pct": profit["roi_pct"] if profit else None,
-        "profit_basis": profit["basis"] if profit else "No resale price known",
+        "profit_basis": profit["basis"] if profit else "Verkoopprijs onbekend",
         "budget_remaining_cents": budget_left, "excluded": excluded, "warnings": warnings,
         "includes_demo": any(line["is_demo"] for line in lines),
     }
@@ -156,14 +156,14 @@ def save(db: Session, settings: UserSettings, product: Product, desired: int, st
 def confirm_plan(db: Session, settings: UserSettings, plan: AcquisitionPlan) -> list:
     """Turn every line into a purchase preparation (which runs all checks). Nothing is bought."""
     if plan.status != PlanStatus.draft:
-        raise WorkflowError("Only a draft plan can be confirmed.")
+        raise WorkflowError("Alleen een concept kun je bevestigen.")
     if not plan.lines:
-        raise WorkflowError("This plan has no shops to buy from.")
+        raise WorkflowError("In dit plan staan geen winkels.")
     product = db.get(Product, plan.product_id)
     created = []
     for line in plan.lines:
         prep = create_preparation(db, settings, product, db.get(Shop, line.shop_id), line.planned_quantity, plan_id=plan.id,
-                                  note=f"From acquisition plan #{plan.id}")
+                                  note=f"Uit inkoopplan {plan.id}")
         line.confirmed_quantity = line.planned_quantity
         created.append(prep)
     plan.status = PlanStatus.confirmed
@@ -179,18 +179,18 @@ def compare_sources(db: Session, settings: UserSettings, product: Product, quant
     for q in db.scalars(select(SupplierQuote).where(SupplierQuote.product_id == product.id)).all():
         problems = []
         if q.valid_until and q.valid_until < today:
-            problems.append("quote expired")
+            problems.append("offerte verlopen")
         if q.minimum_quantity and quantity < q.minimum_quantity:
-            problems.append(f"minimum order {q.minimum_quantity}")
+            problems.append(f"minimaal {q.minimum_quantity} stuks")
         if q.resale_permitted is False:
-            problems.append("supplier does not permit resale")
+            problems.append("doorverkopen mag niet")
         elif q.resale_permitted is None:
-            problems.append("resale permission unknown")
+            problems.append("onbekend of doorverkopen mag")
         if not q.supplier.verified:
-            problems.append("supplier not verified")
+            problems.append("groothandel niet nagekeken")
         units = max(quantity, q.minimum_quantity or 0)
         if room is not None and units > room:
-            problems.append(f"more than your maximum quantity allows (room for {room})")
+            problems.append(f"meer dan je maximum (nog ruimte voor {room})")
         total = q.unit_price_cents * units + (q.shipping_cents or 0)
         prof = expected_profit(db, product, settings, q.unit_price_cents, units, q.shipping_cents or 0)
         quotes.append({"quote_id": q.id, "supplier_id": q.supplier_id, "supplier": q.supplier.name,
@@ -199,13 +199,13 @@ def compare_sources(db: Session, settings: UserSettings, product: Product, quant
                        "shipping_cents": q.shipping_cents, "total_cents": total, "avg_unit_cost_cents": round(total / units),
                        "expected_profit_cents": prof["net_profit_cents"] if prof else None,
                        "valid_until": q.valid_until.isoformat() if q.valid_until else None,
-                       "usable": not any(p in ("quote expired", "supplier does not permit resale") for p in problems),
+                       "usable": not any(p in ("offerte verlopen", "doorverkopen mag niet") for p in problems),
                        "problems": problems})
     quotes.sort(key=lambda q: q["avg_unit_cost_cents"])
-    options = [("Retail shops", retail["summary"]["avg_unit_cost_cents"])] + [
+    options = [("Winkels", retail["summary"]["avg_unit_cost_cents"])] + [
         (q["supplier"], q["avg_unit_cost_cents"]) for q in quotes if q["usable"]]
     options = [o for o in options if o[1] is not None]
     best = min(options, key=lambda o: o[1]) if options else None
     return {"product_id": product.id, "product": product.name, "quantity": quantity, "retail": retail, "quotes": quotes,
             "cheapest": {"source": best[0], "avg_unit_cost_cents": best[1],
-                         "text": f"{best[0]} at {euro(best[1])} per unit"} if best else None}
+                         "text": f"{best[0]} voor {euro(best[1])} per stuk"} if best else None}

@@ -52,18 +52,20 @@ def current_value(db: Session, product: Product) -> dict:
     sales = market["completed_sales"]
     if sales:
         return {"unit_value_cents": sales["median_cents"], "basis": "market",
-                "basis_text": f"Median of {sales['count']} verified sales (30 days)", "includes_demo": market["includes_demo"]}
+                "basis_text": f"middelste prijs van {sales['count']} {'verkoop' if sales['count'] == 1 else 'verkopen'} in 30 dagen", "includes_demo": market["includes_demo"]}
     if product.expected_resale_cents:
         return {"unit_value_cents": product.expected_resale_cents, "basis": "estimate",
-                "basis_text": "Your expected resale price (no recent sales data)", "includes_demo": False}
-    return {"unit_value_cents": None, "basis": "unknown", "basis_text": "No sales data and no expected resale price",
+                "basis_text": "je eigen schatting (geen recente verkopen bekend)", "includes_demo": False}
+    return {"unit_value_cents": None, "basis": "unknown", "basis_text": "onbekend, vul bij het product een verwachte verkoopprijs in",
             "includes_demo": False}
 
 
-def lot_out(db: Session, lot: PurchaseHistory, settings: UserSettings, value_cache: dict | None = None) -> dict:
+def lot_out(db: Session, lot: PurchaseHistory, settings: UserSettings, value_cache: dict | None = None,
+            sales: list[SaleRecord] | None = None) -> dict:
     product = db.get(Product, lot.product_id)
     shop = db.get(Shop, lot.shop_id) if lot.shop_id else None
-    sales = db.scalars(select(SaleRecord).where(SaleRecord.lot_id == lot.id).order_by(SaleRecord.sold_at)).all()
+    if sales is None:
+        sales = db.scalars(select(SaleRecord).where(SaleRecord.lot_id == lot.id).order_by(SaleRecord.sold_at)).all()
     sold = sum(s.quantity for s in sales)
     remaining = lot.quantity - sold
     cost = unit_cost(lot)
@@ -97,8 +99,16 @@ def lot_out(db: Session, lot: PurchaseHistory, settings: UserSettings, value_cac
 
 def inventory(db: Session, settings: UserSettings) -> dict:
     cache: dict = {}
-    lots = [lot_out(db, lot, settings, cache)
-            for lot in db.scalars(select(PurchaseHistory).order_by(PurchaseHistory.ordered_at.desc())).all()]
+    rows = db.scalars(select(PurchaseHistory).order_by(PurchaseHistory.ordered_at.desc())).all()
+    # Everything at once instead of three questions per line, so a long list stays fast.
+    sales: dict[int, list[SaleRecord]] = defaultdict(list)
+    for sale in db.scalars(select(SaleRecord).order_by(SaleRecord.sold_at)):
+        sales[sale.lot_id].append(sale)
+    # Keeping these in hand lets db.get() in lot_out answer from memory.
+    loaded = [db.scalars(select(Product).where(Product.id.in_({r.product_id for r in rows}))).all(),
+              db.scalars(select(Shop).where(Shop.id.in_({r.shop_id for r in rows if r.shop_id}))).all()]
+    lots = [lot_out(db, lot, settings, cache, sales[lot.id]) for lot in rows]
+    del loaded
     on_hand = [x for x in lots if x["remaining"] > 0]
     valued = [x for x in on_hand if x["market_value_cents"] is not None]
     summary = {
@@ -120,17 +130,18 @@ def inventory(db: Session, settings: UserSettings) -> dict:
 def validate_sale_quantity(db: Session, lot: PurchaseHistory, quantity: int, exclude_sale_id: int | None = None) -> None:
     left = lot.quantity - sold_quantity(db, lot.id, exclude_sale_id)
     if quantity > left:
-        raise InventoryError(f"Only {left} unit(s) of this purchase are still in stock.")
+        raise InventoryError(f"Hiervan {'is er' if left == 1 else 'zijn er'} nog maar {left} op voorraad.")
 
 
 def monthly(db: Session, months: int = 12) -> list[dict]:
     """Spent (registered purchases) and sales revenue / realized profit per calendar month."""
     rows: dict[str, dict] = defaultdict(lambda: {"spent_cents": 0, "revenue_cents": 0, "realized_profit_cents": 0})
-    for h in db.scalars(select(PurchaseHistory)).all():
+    purchases = db.scalars(select(PurchaseHistory)).all()
+    for h in purchases:
         rows[h.ordered_at.strftime("%Y-%m")]["spent_cents"] += h.total_cents
+    lots = {lot.id: lot for lot in purchases}
     for s in db.scalars(select(SaleRecord)).all():
-        lot = db.get(PurchaseHistory, s.lot_id)
-        r = sale_profit(s, lot)
+        r = sale_profit(s, lots[s.lot_id])
         key = s.sold_at.strftime("%Y-%m")
         rows[key]["revenue_cents"] += r["revenue_cents"]
         rows[key]["realized_profit_cents"] += r["profit_cents"]

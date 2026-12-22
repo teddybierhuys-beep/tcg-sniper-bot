@@ -18,12 +18,12 @@ def refresh_from_ebay(db: Session, product: Product, client: EbayBrowseClient) -
     if upc:
         total, listings = client.search(upc=upc)
         confidence = MatchConfidence.verified
-        how = "barcode (UPC) search"
+        how = "zoeken op barcode"
     else:
         query = f"{product.name} {product.language}".strip()
         total, listings = client.search(query=query)
         confidence = MatchConfidence.keyword
-        how = f"name search “{query}” (results need your verification)"
+        how = f"zoeken op naam “{query}” (kijk de resultaten na)"
     with scoped(db, None):
         return _store(db, product, total, listings, confidence, how)
 

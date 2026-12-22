@@ -70,7 +70,7 @@ def test_without_sales_never_better_than_neutral(db, client):
     p = _product(db, expected_resale_cents=20000)  # huge own estimate
     r = evaluate(db, p, get_or_create_settings(db))
     assert r["status"] in ("neutral", "risky") and not r["scenarios"]["from_market"]
-    assert any("Capped" in n or "target price" in n for n in r["notes"])
+    assert any("Hoogstens neutraal" in n or "doelprijs" in n for n in r["notes"])
 
 
 def test_high_asking_prices_do_not_make_it_excellent(db, client):

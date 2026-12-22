@@ -1,18 +1,25 @@
-import { useId } from "react";
-import type { LucideIcon } from "lucide-react";
+"use client";
 
-export function Card({ title, subtitle, action, children, className = "" }: {
-  title?: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; className?: string;
+import Link from "next/link";
+import { useEffect, useId, useState } from "react";
+import { ChevronDown, Eye, EyeOff, type LucideIcon } from "lucide-react";
+
+import { formatMoney } from "@/lib/api";
+
+export { Table } from "@/components/Table";
+
+export function Card({ title, subtitle, action, children, className = "", id }: {
+  title?: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; className?: string; id?: string;
 }) {
   return (
-    <section className={`min-w-0 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
+    <section id={id} className={`scroll-mt-20 min-w-0 rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
       {(title || action) && (
         <header className="mb-4 flex items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             {title && <h2 className="text-sm font-semibold">{title}</h2>}
             {subtitle && <p className="mt-0.5 text-xs text-zinc-500">{subtitle}</p>}
           </div>
-          {action}
+          {action && <div className="shrink-0">{action}</div>}
         </header>
       )}
       {children}
@@ -20,40 +27,69 @@ export function Card({ title, subtitle, action, children, className = "" }: {
   );
 }
 
-export function StatTile({ label, value, icon: Icon, hint, pending }: {
-  label: string; value: React.ReactNode; icon: LucideIcon; hint?: string; pending?: string;
+export function StatTile({ label, value, icon: Icon, hint, href }: {
+  label: string; value: React.ReactNode; icon: LucideIcon; hint?: string; href?: string;
 }) {
-  return (
-    <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex items-center justify-between text-zinc-500">
-        <span className="text-xs font-medium uppercase tracking-wide">{label}</span>
-        <Icon size={16} aria-hidden />
+  const box = "block min-w-0 rounded-xl border border-zinc-200 bg-white p-3 sm:p-4 dark:border-zinc-800 dark:bg-zinc-900";
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-2 text-zinc-500">
+        <span className="min-w-0 break-words text-xs font-medium">{label}</span>
+        <Icon size={16} aria-hidden className="shrink-0" />
       </div>
-      {pending ? (
-        <div className="mt-2">
-          <div className="text-lg font-semibold text-zinc-400 dark:text-zinc-600">Not built yet</div>
-          <div className="mt-1 text-xs text-zinc-500">Arrives with {pending}</div>
-        </div>
-      ) : (
-        <div className="mt-2">
-          <div className="text-2xl font-semibold tabular-nums">{value}</div>
-          {hint && <div className="mt-1 text-xs text-zinc-500">{hint}</div>}
-        </div>
-      )}
+      <div className="mt-1.5 break-words text-lg font-semibold tabular-nums sm:text-2xl">{value}</div>
+      {hint && <div className="mt-1 text-xs text-zinc-500">{hint}</div>}
+    </>
+  );
+  return href
+    ? <Link href={href} className={`${box} transition hover:border-blue-400 dark:hover:border-blue-700`}>{content}</Link>
+    : <div className={box}>{content}</div>;
+}
+
+/** Grey blocks while a page loads, so it is clear that something is coming. */
+export function Loading({ rows = 4 }: { rows?: number }) {
+  return (
+    <div role="status" aria-label="Laden" className="space-y-3">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-14 animate-pulse rounded-xl bg-zinc-200/70 dark:bg-zinc-800/70" />
+      ))}
     </div>
+  );
+}
+
+/** Loading failed: says why and offers to try again without refreshing the whole page. */
+export function LoadError({ text, retry }: { text: string; retry: () => unknown }) {
+  return (
+    <Alert>
+      <span className="flex flex-wrap items-center justify-between gap-2">
+        {text}
+        <button type="button" onClick={() => void retry()} className="font-medium underline">Opnieuw proberen</button>
+      </span>
+    </Alert>
   );
 }
 
 export function DemoBadge() {
   return (
-    <span className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
-      Demo
+    <span title="Verzonnen gegevens om de app te laten zien" className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+      Voorbeeld
     </span>
   );
 }
 
-export function EmptyState({ children }: { children: React.ReactNode }) {
-  return <p className="py-6 text-center text-sm text-zinc-500">{children}</p>;
+export function EmptyState({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="py-6 text-center text-sm text-zinc-500">
+      <p>{children}</p>
+      {action && <div className="mt-3 flex justify-center">{action}</div>}
+    </div>
+  );
+}
+
+/** A profit or loss: green above zero, red below, plain at zero. */
+export function Amount({ cents, sign = false }: { cents: number | null | undefined; sign?: boolean }) {
+  const tone = !cents ? (cents === 0 ? "" : "text-zinc-500") : cents > 0 ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400";
+  return <span className={tone}>{sign && cents && cents > 0 ? "+" : ""}{formatMoney(cents)}</span>;
 }
 
 export function Button({ variant = "primary", className = "", ...props }:
@@ -63,20 +99,35 @@ export function Button({ variant = "primary", className = "", ...props }:
     secondary: "border border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800",
     danger: "border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950",
   }[variant];
-  return <button className={`rounded-md px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed ${styles} ${className}`} {...props} />;
+  return <button className={`min-h-9 rounded-md px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed ${styles} ${className}`} {...props} />;
 }
 
-export function Input({ label, id, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+const FIELD = "w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-base outline-none sm:text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:opacity-60 dark:border-zinc-700 dark:bg-zinc-950";
+
+export function Input({ label, id, hint, type, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
   const auto = useId();
   const inputId = id ?? auto;
+  const [visible, setVisible] = useState(false);
+  const secret = type === "password";
   return (
     <div className="block">
       {label && <label htmlFor={inputId} className="mb-1 block text-sm font-medium">{label}</label>}
-      <input
-        id={inputId}
-        className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-base outline-none sm:text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950"
-        {...props}
-      />
+      <div className="relative">
+        <input
+          id={inputId}
+          type={secret && visible ? "text" : type}
+          aria-describedby={hint ? `${inputId}-hint` : undefined}
+          className={`${FIELD} ${secret ? "pr-11" : ""}`}
+          {...props}
+        />
+        {secret && (
+          <button type="button" onClick={() => setVisible(!visible)} aria-label={visible ? "Verberg wat je typt" : "Laat zien wat je typt"} aria-pressed={visible}
+            className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">
+            {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+        )}
+      </div>
+      {hint && <p id={`${inputId}-hint`} className="mt-1 text-xs text-zinc-500">{hint}</p>}
     </div>
   );
 }
@@ -97,7 +148,7 @@ export function Select({ label, children, id, ...props }:
   const el = (
     <select
       id={selectId}
-      className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-base outline-none sm:text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950"
+      className={FIELD}
       {...props}
     >
       {children}
@@ -114,6 +165,8 @@ export function Select({ label, children, id, ...props }:
 
 export function Textarea({ label, id, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }) {
   const auto = useId();
+  const length = typeof props.value === "string" ? props.value.length : 0;
+  const nearlyFull = props.maxLength !== undefined && length > props.maxLength * 0.8;
   const areaId = id ?? auto;
   return (
     <div className="block">
@@ -121,10 +174,48 @@ export function Textarea({ label, id, ...props }: React.TextareaHTMLAttributes<H
       <textarea
         id={areaId}
         rows={3}
-        className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-base outline-none sm:text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-950"
+        className={FIELD}
         {...props}
       />
+      {nearlyFull && <p className="mt-1 text-right text-xs text-zinc-500" role="status">Nog {props.maxLength! - length} tekens</p>}
     </div>
+  );
+}
+
+/** The buttons at the end of a long form stay in view, also on a phone. */
+export function FormActions({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="sticky bottom-0 -mx-4 -mb-4 flex justify-end gap-2 rounded-b-xl border-t border-zinc-200 bg-white px-4 py-3 sm:-mx-5 sm:-mb-5 sm:px-5 dark:border-zinc-800 dark:bg-zinc-900">
+      {children}
+    </div>
+  );
+}
+
+/** A card you can fold away. Remembers per device whether it was open. */
+export function FoldCard({ name, title, subtitle, icon, startOpen = false, children, id }: {
+  name: string; title: string; subtitle?: string; icon?: React.ReactNode; startOpen?: boolean; children: React.ReactNode; id?: string;
+}) {
+  const key = `lt-open:${name}`;
+  const [open, setOpen] = useState(() => {
+    try { return (localStorage.getItem(key) ?? (startOpen ? "1" : "0")) === "1"; } catch { return startOpen; }
+  });
+  return (
+    <details id={id} open={open} onToggle={(e) => {
+      const now = e.currentTarget.open;
+      if (now === open) return;
+      setOpen(now);
+      try { localStorage.setItem(key, now ? "1" : "0"); } catch { /* private mode */ }
+    }} className="group min-w-0 scroll-mt-20 rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+      <summary className="flex cursor-pointer list-none items-start gap-3 p-4 sm:p-5 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{title}</span>
+          {subtitle && <span className="mt-0.5 block text-xs text-zinc-500">{subtitle}</span>}
+        </span>
+        {icon}
+        <ChevronDown size={18} aria-hidden className="shrink-0 text-zinc-500 transition group-open:rotate-180" />
+      </summary>
+      <div className="px-4 pb-4 sm:px-5 sm:pb-5">{children}</div>
+    </details>
   );
 }
 
@@ -157,6 +248,11 @@ export function Badge({ tone = "gray", children, title }: { tone?: keyof typeof 
 }
 
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
+  useEffect(() => {
+    const before = document.title;
+    document.title = `${title} · LootTracker`;
+    return () => { document.title = before; };
+  }, [title]);
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
@@ -164,16 +260,6 @@ export function PageHeader({ title, description, actions }: { title: string; des
         {description && <p className="mt-0.5 max-w-2xl text-sm text-zinc-500">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
-    </div>
-  );
-}
-
-export function Table({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-      <table className="w-full text-left text-sm [&_td]:px-3 [&_td]:py-2.5 [&_th]:px-3 [&_th]:py-2 [&_th]:text-xs [&_th]:font-medium [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-zinc-500 [&_thead]:border-b [&_thead]:border-zinc-200 dark:[&_thead]:border-zinc-800 [&_tbody_tr]:border-b [&_tbody_tr]:border-zinc-100 dark:[&_tbody_tr]:border-zinc-800/70 [&_tbody_tr:last-child]:border-0">
-        {children}
-      </table>
     </div>
   );
 }

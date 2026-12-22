@@ -105,7 +105,7 @@ def test_duplicate_prevention(auth_client, db, setup):
     _stock(db, p, a, 5000)
     assert auth_client.post("/api/purchases", json={"product_id": p.id, "shop_id": a.id}).status_code == 201
     r = auth_client.post("/api/purchases", json={"product_id": p.id, "shop_id": a.id})
-    assert r.status_code == 409 and "already an open purchase" in r.json()["detail"]
+    assert r.status_code == 409 and "Er staat al een aankoop open" in r.json()["detail"]
 
 
 def test_full_flow_confirm_then_register_order(auth_client, db, setup):
@@ -213,8 +213,8 @@ def test_supplier_and_quote_compare(auth_client, db, setup):
     cmp = auth_client.get(f"/api/acquisition/compare?product_id={p.id}&quantity=10").json()
     assert len(cmp["quotes"]) == 2
     expired = next(q for q in cmp["quotes"] if q["description"] == "old offer")
-    assert not expired["usable"] and "quote expired" in expired["problems"]
+    assert not expired["usable"] and "offerte verlopen" in expired["problems"]
     case = next(q for q in cmp["quotes"] if q["description"] == "ETB case of 10")
-    assert case["usable"] and "supplier not verified" in case["problems"]
+    assert case["usable"] and "groothandel niet nagekeken" in case["problems"]
     assert case["total_cents"] == 43500
     assert cmp["cheapest"]["source"] == "Groothandel X"

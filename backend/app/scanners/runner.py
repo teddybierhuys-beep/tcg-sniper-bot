@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.adapters.base import AdapterError, BlockedError, Observation
 from app.adapters.registry import ADAPTERS, build_adapter
 from app.core.config import get_settings
+from app.core.nl import STOCK_NL, euro
 from app.models import (
     ConnectionStatus, PokemonSet, ReleaseSchedule, ScheduleStatus, MonitoringMethod, Notification, PriceHistory, PriceKind, Product, ProductWatchlist,
     ScannerLog, ScanResult, Shop, StockSnapshot, StockStatus, UserSettings, Workspace,
@@ -34,13 +35,13 @@ def _aware(dt: datetime | None) -> datetime | None:
 def eligibility(shop: Shop) -> str | None:
     """None if the shop may be scanned automatically, otherwise the reason why not."""
     if shop.connection_status == ConnectionStatus.unsupported or shop.monitoring_method == MonitoringMethod.unsupported:
-        return "Shop does not permit automated access"
+        return "Automatisch controleren mag niet van deze winkel"
     if shop.monitoring_method not in AUTOMATED_METHODS:
-        return "Monitoring method is manual"
+        return "Deze winkel controleer je zelf via de link"
     if not shop.adapter_key or shop.adapter_key not in ADAPTERS:
-        return "No adapter selected"
+        return "Er is nog geen leesmethode gekozen"
     if not shop.automation_permitted or not shop.terms_checked_at:
-        return "Terms not confirmed: automated access must be confirmed as permitted first"
+        return "Bevestig eerst dat automatisch controleren mag"
     return None
 
 
@@ -48,16 +49,16 @@ def scanner_state(shop: Shop, now: datetime | None = None) -> tuple[str, str]:
     """(state, explanation). States: active, paused, error, unsupported, waiting."""
     now = now or datetime.now(timezone.utc)
     if shop.connection_status == ConnectionStatus.paused:
-        return "paused", "Paused by you"
+        return "paused", "Gepauzeerd"
     reason = eligibility(shop)
     if reason:
         return "unsupported", reason
     if shop.connection_status == ConnectionStatus.error:
-        return "error", shop.last_error or "Last scan failed"
+        return "error", shop.last_error or "De laatste controle is mislukt"
     nxt = _aware(shop.next_scan_at)
     if nxt and nxt > now:
-        return "waiting", f"Next scan at {nxt.isoformat()}"
-    return "active", "Due for a scan"
+        return "waiting", f"Volgende controle om {nxt.isoformat()}"
+    return "active", "Wordt zo gecontroleerd"
 
 
 def scan_targets(db: Session, shop_id: int) -> list[ProductWatchlist]:
@@ -162,26 +163,26 @@ def _record_for(db: Session, owner: int | None, group: list[ProductWatchlist], o
     db.flush()
 
     name, shop = w.product.name, w.shop.name
-    price_txt = f" for €{obs.price_cents / 100:.2f}" if obs.price_cents is not None else ""
+    price_txt = f" voor {euro(obs.price_cents)}" if obs.price_cents is not None else ""
     found = []   # (category, key, title, body without the per-business shop limit, add limit?)
     now_in = obs.stock_status == StockStatus.in_stock
     if now_in and prev is None:
-        found.append(("new_listing", f"new_listing:{w.product_id}:{w.shop_id}", f"In stock: {name} at {shop}",
-                      f"First check found it in stock{price_txt}.", True))
+        found.append(("new_listing", f"new_listing:{w.product_id}:{w.shop_id}", f"Op voorraad: {name} bij {shop}",
+                      f"Bij de eerste controle meteen te koop{price_txt}.", True))
     elif now_in and prev.stock_status != StockStatus.in_stock:
-        found.append(("restock", f"restock:{w.product_id}:{w.shop_id}:{snap.id}", f"Restock: {name} at {shop}",
-                      f"Back in stock{price_txt} (was {prev.stock_status.value}).", True))
+        found.append(("restock", f"restock:{w.product_id}:{w.shop_id}:{snap.id}", f"Weer op voorraad: {name} bij {shop}",
+                      f"Weer te koop{price_txt}.", True))
     if obs.stock_status == StockStatus.preorder and (prev is None or prev.stock_status != StockStatus.preorder):
-        found.append(("restock", f"preorder:{w.product_id}:{w.shop_id}:{snap.id}", f"Pre-order open: {name} at {shop}",
-                      f"Can be pre-ordered now{price_txt}.", True))
+        found.append(("restock", f"preorder:{w.product_id}:{w.shop_id}:{snap.id}", f"Pre-order open: {name} bij {shop}",
+                      f"Nu vooraf te bestellen{price_txt}.", True))
     if obs.price_cents is not None and last_price is not None and obs.price_cents < last_price:
-        found.append(("price_drop", f"price_drop:{w.product_id}:{w.shop_id}:{snap.id}", f"Price drop: {name} at {shop}",
-                      f"€{last_price / 100:.2f} → €{obs.price_cents / 100:.2f}.", False))
+        found.append(("price_drop", f"price_drop:{w.product_id}:{w.shop_id}:{snap.id}", f"Goedkoper: {name} bij {shop}",
+                      f"Van {euro(last_price)} naar {euro(obs.price_cents)}.", False))
     events = 0
     for category, key, title, body, with_limit in found:
         new = 0
         for watch in group:
-            limit_txt = f" Shop limit: max {watch.max_per_order} per order." if with_limit and watch.max_per_order else ""
+            limit_txt = f" Maximaal {watch.max_per_order} per bestelling." if with_limit and watch.max_per_order else ""
             new += _notify(db, category, key, title, body + limit_txt, watch)
         events += 1 if new else 0
     return events
@@ -212,27 +213,27 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
         t0 = time.monotonic()
         try:
             if not same_site(w.product_url, shop.website):
-                raise AdapterError(f"The product link is not on {shop.name}'s website. Check the product link.",
+                raise AdapterError(f"De productlink hoort niet bij {shop.name}. Controleer de link.",
                                    retryable=False)
             obs = pages.get(w.product_url) or adapter.check(w.product_url)
             pages[w.product_url] = obs
             expected = w.product.gtin
             found = normalize_gtin(obs.gtin) if obs.gtin else None
             if expected and found and expected != found:
-                raise AdapterError(f"EAN on page ({obs.gtin}) differs from the product's EAN. Check the product link.",
+                raise AdapterError(f"De EAN op de pagina ({obs.gtin}) is een andere dan die van het product. Controleer de link.",
                                    retryable=False, http_status=obs.http_status)
             observed_at = now_fn()
             summary.events += _record(db, group, obs, observed_at, shop.adapter_key, platform_ids)
             db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, workspace_id=log_owner, started_at=started, finished_at=observed_at,
                               result=ScanResult.success, http_status=obs.http_status,
                               duration_ms=int((time.monotonic() - t0) * 1000),
-                              message=f"{obs.stock_status.value}" + (f", €{obs.price_cents / 100:.2f}" if obs.price_cents is not None else "")))
+                              message=STOCK_NL[obs.stock_status.value] + (f", {euro(obs.price_cents)}" if obs.price_cents is not None else "")))
             db.commit()
             summary.succeeded += 1
         except IntegrityError:
             db.rollback()
             summary.failed += 1
-            errors.append("Duplicate snapshot skipped")
+            errors.append("Dubbele meting overgeslagen")
         except AdapterError as e:
             db.rollback()
             summary.failed += 1
@@ -257,9 +258,9 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
             db.rollback()
             log.exception("Unexpected scanner error (shop %s, product %s)", shop.id, w.product_id)
             summary.failed += 1
-            errors.append(f"Internal error: {e.__class__.__name__}")
+            errors.append(f"Fout in de app: {e.__class__.__name__}")
             db.add(ScannerLog(shop_id=shop.id, product_id=w.product_id, workspace_id=log_owner, started_at=started, finished_at=now_fn(),
-                              result=ScanResult.error, message=f"Internal error: {e.__class__.__name__}"))
+                              result=ScanResult.error, message=f"Fout in de app: {e.__class__.__name__}"))
             db.commit()
 
     now = now_fn()
@@ -268,11 +269,11 @@ def scan_shop(db: Session, shop: Shop, client: PoliteClient, now_fn=lambda: date
         shop.consecutive_failures = 0
         shop.connection_status = ConnectionStatus.active
         shop.last_successful_scan_at = now
-        shop.last_error = f"{summary.failed} product(s) failed: {errors[0]}" if errors else None
+        shop.last_error = f"{summary.failed} {'product' if summary.failed == 1 else 'producten'} mislukt: {errors[0]}" if errors else None
         shop.next_scan_at = now + interval
     elif summary.checked:
         shop.consecutive_failures += 1
-        shop.last_error = errors[0] if errors else "Scan failed"
+        shop.last_error = errors[0] if errors else "Controle mislukt"
         if summary.blocked or shop.consecutive_failures >= 3:
             shop.connection_status = ConnectionStatus.error
         shop.next_scan_at = now + min(interval * (2 ** min(shop.consecutive_failures, 6)), MAX_BACKOFF)

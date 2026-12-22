@@ -44,9 +44,9 @@ def get_telegram(db: Session = Depends(get_db)):
 @router.put("/telegram")
 def update_telegram(body: TelegramIn, db: Session = Depends(get_db)):
     if body.categories is not None and any(c not in telegram.CATEGORIES for c in body.categories):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown alert category")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Onbekend soort melding.")
     if body.enabled and not body.chat_id:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Enter your chat id before switching Telegram on.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Vul eerst je chat-id in voordat je Telegram aanzet.")
     s = get_or_create_settings(db)
     s.telegram_enabled, s.telegram_chat_id, s.telegram_categories = body.enabled, body.chat_id, body.categories
     db.commit()
@@ -58,9 +58,9 @@ def update_telegram(body: TelegramIn, db: Session = Depends(get_db)):
 def test_telegram(request: Request, db: Session = Depends(get_db)):
     s = get_or_create_settings(db)
     if not s.telegram_chat_id:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Enter and save your chat id first.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Vul eerst je chat-id in en sla hem op.")
     try:
-        telegram.send_text(s.telegram_chat_id, "LootTracker: test message. Telegram alerts are connected.")
+        telegram.send_text(s.telegram_chat_id, "LootTracker: dit is een test. Telegram-meldingen werken.")
     except telegram.TelegramError as e:
         s.telegram_last_error = str(e)
         db.commit()

@@ -79,7 +79,7 @@ def match_product(db: Session, cand: MatchCandidate, suggestions: int = 3) -> li
             p = ident.product
             conflict = not _lang_ok(p, cand)
             return [MatchResult(p.id, p.name, "gtin", "exact", 1.0, conflict,
-                                "EAN/GTIN matches" + (" but language differs: check manually" if conflict else ""))]
+                                "Zelfde EAN" + (", maar de taal is anders: kijk zelf" if conflict else ""))]
 
     if cand.product_code:
         ident = db.scalar(select(ProductIdentifier).where(ProductIdentifier.kind == "product_code",
@@ -88,7 +88,7 @@ def match_product(db: Session, cand: MatchCandidate, suggestions: int = 3) -> li
             p = ident.product
             conflict = not _lang_ok(p, cand)
             return [MatchResult(p.id, p.name, "product_code", "exact", 1.0, conflict,
-                                "Official product code matches" + (" but language differs" if conflict else ""))]
+                                "Zelfde productcode" + (", maar de taal is anders" if conflict else ""))]
 
     products = db.scalars(select(Product).options(selectinload(Product.set))).all()
     if cand.set_code and cand.name:
@@ -97,7 +97,7 @@ def match_product(db: Session, cand: MatchCandidate, suggestions: int = 3) -> li
             if (p.set and p.set.code.upper() == cand.set_code.upper() and normalize_name(p.name) == target
                     and _lang_ok(p, cand) and _variant_ok(p, cand)):
                 return [MatchResult(p.id, p.name, "set_and_name", "strong", 0.95, False,
-                                    "Same set code, product name, language and variant")]
+                                    "Zelfde set, naam, taal en variant")]
 
     results: list[MatchResult] = []
     if cand.name:
@@ -108,7 +108,7 @@ def match_product(db: Session, cand: MatchCandidate, suggestions: int = 3) -> li
             score = SequenceMatcher(None, target, normalize_name(p.name)).ratio()
             if score >= 0.6:
                 results.append(MatchResult(p.id, p.name, "fuzzy_name", "suggestion", round(score, 3), True,
-                                           f"Similar name ({round(score * 100)}% alike). Verify before linking."))
+                                           f"Naam lijkt erop ({round(score * 100)}%). Kijk zelf of het hetzelfde is."))
         results.sort(key=lambda r: r.score, reverse=True)
     return results[:suggestions]
 

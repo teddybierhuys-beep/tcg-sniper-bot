@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Crosshair } from "lucide-react";
-import { useAuth } from "@/components/AuthProvider";
+import { EXPIRED_KEY, useAuth } from "@/components/AuthProvider";
 import { Alert, Button, Input } from "@/components/ui";
 import { api } from "@/lib/api";
 import { TwoStepCodeForm } from "@/components/security/TwoStepCodeForm";
@@ -20,9 +20,29 @@ export default function LoginPage() {
   const [ticket, setTicket] = useState<string | null>(null);   // password OK, waiting for the 2-step code
   const setup = status?.setup_required ?? false;
 
+  const [ended, setEnded] = useState(false);
+
   useEffect(() => {
-    if (status?.authenticated) router.replace("/");
+    if (!status?.authenticated) return;
+    try { sessionStorage.removeItem(EXPIRED_KEY); } catch { /* private mode */ }
+    // Only a page of this app ("/stock"), never another website ("//evil.example").
+    const next = new URLSearchParams(window.location.search).get("next") ?? "";
+    router.replace(/^\/[a-z]/i.test(next) ? next : "/");
   }, [status, router]);
+
+  useEffect(() => {
+    document.title = "Inloggen · LootTracker";
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser storage once
+      setEnded(sessionStorage.getItem(EXPIRED_KEY) === "1");
+    } catch { /* private mode */ }
+  }, []);
+
+  useEffect(() => {   // the server may still be waking up: keep trying
+    if (!backendError) return;
+    const t = setInterval(() => void refresh(), 8000);
+    return () => clearInterval(t);
+  }, [backendError, refresh]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -74,13 +94,14 @@ export default function LoginPage() {
           <h1 className="text-lg font-bold">LootTracker</h1>
         </div>
         {status === null && !backendError && <p className="text-sm text-zinc-500">Verbinden…</p>}
-        {backendError && <Alert>De server reageert niet. Probeer het over een minuut opnieuw. ({backendError})</Alert>}
+        {backendError && <Alert kind="info">De app start op. Dat duurt hooguit een minuut; we proberen het vanzelf opnieuw. ({backendError})</Alert>}
         {status && (
           <>
+            {ended && !setup && <Alert kind="info">Je was een tijd niet actief en bent uitgelogd. Log opnieuw in om verder te gaan waar je was.</Alert>}
             <p className="text-sm text-zinc-500">
               {setup ? "Welkom! Maak je account. Dit doe je maar één keer." : "Log in om verder te gaan."}
             </p>
-            <Input label={setup ? "Gebruikersnaam" : "Gebruikersnaam of e-mailadres"} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
+            <Input label={setup ? "Gebruikersnaam" : "Gebruikersnaam of e-mailadres"} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus required />
             <Input label="Wachtwoord" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
               autoComplete={setup ? "new-password" : "current-password"} minLength={setup ? 10 : undefined} required />
             {setup && (

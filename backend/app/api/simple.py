@@ -52,7 +52,7 @@ def _release_until(db: Session, now: datetime) -> str | None:
 def _intertoys_state(db: Session) -> dict:
     shop = _intertoys(db)
     if shop is None:
-        return {"exists": False, "ready": False, "explanation": "Intertoys is not set up yet."}
+        return {"exists": False, "ready": False, "explanation": "Intertoys is nog niet ingesteld."}
     state, why = scanner_state(shop)
     watched = db.scalar(select(func.count(ProductWatchlist.id)).where(
         ProductWatchlist.shop_id == shop.id, ProductWatchlist.is_active, ProductWatchlist.product_url.is_not(None))) or 0
@@ -177,14 +177,14 @@ def record_purchase(body: PurchaseIn, db: Session = Depends(get_db)):
     elif body.product_name:
         product = _product_by_name(db, body.product_name, body.language)
     else:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a product or type its name.")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Kies een product of typ de naam.")
     if body.expected_price_cents is not None:
         product.expected_resale_cents = body.expected_price_cents
     lot = PurchaseHistory(product_id=product.id, quantity=body.quantity, unit_price_cents=body.unit_price_cents,
                           shipping_cents=body.shipping_cents,
                           total_cents=body.unit_price_cents * body.quantity + body.shipping_cents,
                           order_reference=body.supplier, location=body.location,
-                          notes=f"Supplier: {body.supplier}" if body.supplier else None, is_demo=product.is_demo)
+                          notes=f"Leverancier: {body.supplier}" if body.supplier else None, is_demo=product.is_demo)
     db.add(lot)
     db.flush()
     whatnot_sync.retry_open_items(db)   # Whatnot sales that were waiting for this stock
@@ -203,7 +203,7 @@ class SaleIn(BaseModel):
 @router.post("/sale", status_code=201, dependencies=[Depends(get_current_user)])
 def record_sale(body: SaleIn, db: Session = Depends(get_db)):
     """A Whatnot sale: Whatnot fees are calculated (each item counted as its own order)."""
-    lot = get_or_404(db, PurchaseHistory, body.lot_id, "Stock item")
+    lot = get_or_404(db, PurchaseHistory, body.lot_id, "Voorraadregel")
     try:
         validate_sale_quantity(db, lot, body.quantity)
     except InventoryError as e:
@@ -214,7 +214,7 @@ def record_sale(body: SaleIn, db: Session = Depends(get_db)):
     sale = SaleRecord(lot_id=lot.id, quantity=body.quantity, sale_price_cents=body.sale_price_cents, platform="whatnot",
                       fees_cents=fees, shipping_cost_cents=0, other_costs_cents=packaging * body.quantity,
                       reference=body.show, is_demo=lot.is_demo,
-                      notes="Whatnot fees calculated with the rates in Settings")
+                      notes="Whatnot-kosten berekend met jouw tarieven")
     db.add(sale)
     db.commit()
     profit = body.sale_price_cents * body.quantity - fees - packaging * body.quantity - round(unit_cost(lot) * body.quantity)
@@ -235,7 +235,7 @@ def setup_intertoys(body: IntertoysSetupIn, db: Session = Depends(get_db)):
         shop = Shop(name=INTERTOYS, website="https://www.intertoys.nl", country="NL")
         db.add(shop)
     if shop.connection_status == ConnectionStatus.unsupported:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Intertoys is marked as not allowing automation in the Shop Manager.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Bij Winkels staat dat Intertoys automatisch controleren niet toestaat.")
     shop.sitemap_url = shop.sitemap_url or INTERTOYS_SITEMAP
     shop.terms_notes = INTERTOYS_NOTES
     shop.adapter_key = "structured_data"
@@ -284,7 +284,7 @@ def watch_page(body: WatchIn, db: Session = Depends(get_db), user: User = Depend
                  if same_site(body.url, s.website)), None)
     if shop is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            "This link is not from a shop in the app. Add the shop first (for Intertoys: press 'Set up Intertoys').")
+                            "Deze winkel staat nog niet in de app. Kijk bij Winkels welke er wel in staan.")
     existing = db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_url == body.url))
     if existing is None or not existing.is_active:
         active = db.scalar(select(func.count(ProductWatchlist.id)).where(ProductWatchlist.is_active)) or 0

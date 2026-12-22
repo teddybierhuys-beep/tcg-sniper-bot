@@ -62,7 +62,7 @@ def parse_product_jsonld(html: str) -> Observation:
             continue
         products += [n for n in _walk(data) if _is_product(n)]
     if not products:
-        raise AdapterError("No schema.org product data on this page. This shop needs another method or manual checks.",
+        raise AdapterError("Op deze pagina staan geen leesbare productgegevens. Controleer dit product zelf.",
                            retryable=False)
     p = products[0]
     offers = p.get("offers") or {}
@@ -81,11 +81,11 @@ def parse_product_jsonld(html: str) -> Observation:
 class StructuredDataAdapter(RetailerAdapter):
     info = AdapterInfo(
         key="structured_data",
-        name="Public product page (schema.org data)",
+        name="Openbare productpagina",
         method="public_page",
-        description="Reads the price and availability a shop publishes in its product pages for search engines. "
-                    "Obeys robots.txt, waits between requests and stops at any bot check.",
-        requires="The shop's terms must allow automated reading of public pages, and the page must contain schema.org Product data.",
+        description="Leest de prijs en voorraad die een winkel zelf voor zoekmachines op de productpagina zet. "
+                    "Houdt zich aan robots.txt, wacht tussen pagina's en stopt bij een robotcontrole.",
+        requires="De winkel moet automatisch lezen toestaan en productgegevens (schema.org) op de pagina zetten.",
     )
 
     def __init__(self, client: PoliteClient):
