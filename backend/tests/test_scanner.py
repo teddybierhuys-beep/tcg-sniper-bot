@@ -190,7 +190,7 @@ def test_wrong_product_on_page_is_not_recorded(db, setup, http, fake):
     fake.pages["/p/etb"] = (200, page(gtin="4006381333931"))
     s = scan_shop(db, shop, http)
     assert s.failed == 1 and db.query(StockSnapshot).count() == 0
-    assert "differs" in db.query(ScannerLog).one().message
+    assert "een andere dan" in db.query(ScannerLog).one().message
 
 
 def test_one_shop_failing_does_not_stop_others(db, setup, http, fake):
@@ -220,7 +220,7 @@ def test_polite_delay_between_requests_same_host(fake):
 def test_scanner_api_requires_terms_and_min_interval(auth_client):
     shop = auth_client.post("/api/shops", json={"name": "S", "website": "https://s.example", "country": "NL"}).json()
     r = auth_client.put(f"/api/scanner/shops/{shop['id']}", json={"adapter_key": "structured_data", "automation_permitted": True})
-    assert r.status_code == 422 and "terms" in r.json()["detail"]
+    assert r.status_code == 422 and "voorwaarden" in r.json()["detail"]
     auth_client.put(f"/api/shops/{shop['id']}", json={**{k: shop[k] for k in ("name", "website", "country", "monitoring_method",
                     "connection_status")}, "terms_checked_at": "2026-12-01T00:00:00Z"})
     assert auth_client.put(f"/api/scanner/shops/{shop['id']}", json={"adapter_key": "structured_data",

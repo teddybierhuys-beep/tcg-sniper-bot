@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, useState } from "react";
 import { ChevronDown, Crosshair } from "lucide-react";
-import { NAV_GROUPS, NAV_TOP, SIMPLE_NAV, type NavItem } from "@/lib/navigation";
+import { menuFor, type NavItem } from "@/lib/navigation";
 
 function NavLink({ item, active, onNavigate }: { item: NavItem; active: boolean; onNavigate?: () => void }) {
   const { href, label, icon: Icon } = item;
@@ -37,15 +37,14 @@ export function Sidebar({ onNavigate, simple, admin, reveal }: {
   // after going to another page, the group of that page is open.
   const [picked, setPicked] = useState<{ on: string; title: string | null } | null>(null);
 
-  const visible = (items: NavItem[]) => items.filter((i) => i.built && (admin ? !i.customerOnly : !i.adminOnly));
-  const top = visible(simple ? SIMPLE_NAV : NAV_TOP);
-  const groups = simple ? [] : NAV_GROUPS.map((g) => ({ ...g, items: visible(g.items) })).filter((g) => g.items.length > 0);
-  const groupOf = (href: string) => groups.find((g) => g.items.some((i) => i.href === href))?.title ?? null;
+  const { top, groups } = menuFor(simple, admin);
+  const isAt = (href: string, path: string) => path === href || (href !== "/" && path.startsWith(`${href}/`));
+  const groupOf = (path: string) => groups.find((g) => g.items.some((i) => isAt(i.href, path)))?.title ?? null;
   const current = groupOf(pathname);
   const open = (reveal ? groupOf(reveal) : null) ?? (picked?.on === pathname ? picked.title : current);
 
   return (
-    <nav className="flex h-full flex-col gap-6 overflow-y-auto p-4" aria-label="Main">
+    <nav className="flex h-full flex-col gap-6 overflow-y-auto p-4" aria-label="Hoofdmenu">
       <div className="flex items-center gap-2 px-2">
         <Crosshair className="text-blue-600 dark:text-blue-400" size={22} aria-hidden />
         <div>
@@ -54,7 +53,7 @@ export function Sidebar({ onNavigate, simple, admin, reveal }: {
         </div>
       </div>
       <ul className="space-y-1">
-        {top.map((item) => <NavLink key={item.href} item={item} active={pathname === item.href} onNavigate={onNavigate} />)}
+        {top.map((item) => <NavLink key={item.href} item={item} active={isAt(item.href, pathname)} onNavigate={onNavigate} />)}
         {groups.map(({ title, icon: Icon, items }, n) => {
           const isOpen = open === title;
           return (
@@ -72,7 +71,7 @@ export function Sidebar({ onNavigate, simple, admin, reveal }: {
                 <ChevronDown size={15} aria-hidden className={`text-zinc-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
               </button>
               <ul id={`${id}-${n}`} hidden={!isOpen} className="mb-2 ml-4 mt-1 space-y-0.5 border-l border-zinc-200 pl-2 dark:border-zinc-800">
-                {items.map((item) => <NavLink key={item.href} item={item} active={pathname === item.href} onNavigate={onNavigate} />)}
+                {items.map((item) => <NavLink key={item.href} item={item} active={isAt(item.href, pathname)} onNavigate={onNavigate} />)}
               </ul>
             </li>
           );

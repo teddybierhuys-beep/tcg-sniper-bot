@@ -12,6 +12,8 @@
   --axis-text: #666666;
 }
 .dark {
+  /* The small grey texts, a little lighter: easier to read on black. */
+  --color-zinc-500: #8e8e98;
   --series-1: #338ced;
   --series-2: #e76624;
   --series-3: #00a888;
@@ -22,4 +24,49 @@
 
 body {
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+/* A clear ring for people who use the keyboard. */
+:where(a, button, summary, input, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 2px;
+}
+
+/* Tables become compact cards on a phone: the name on top, then the values two by two with the
+   column name above each. Columns without a name (buttons) get their own line at the bottom. */
+@media (max-width: 639px) {
+  .stack-table > table,
+  .stack-table > table > tbody { display: block; width: 100%; }
+  .stack-table > table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stack-table > table > tbody > tr { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 1rem; padding: 0.75rem 1rem; }
+  .stack-table > table > tbody > tr > :is(td, th) { display: block; min-width: 0; padding: 0; text-align: left; overflow-wrap: anywhere; }
+  .stack-table > table > tbody > tr > :is(td, th)[data-title],
+  .stack-table > table > tbody > tr > td[data-wide],
+  .stack-table > table > tbody > tr > td[data-action] { grid-column: 1 / -1; }
+  .stack-table > table > tbody > tr > td[data-title] { order: -1; }
+  .stack-table > table > tbody > tr > td[data-wide] { overflow-x: auto; }
+  .stack-table > table > tbody > tr > td[data-label]:not([data-label=""])::before {
+    content: attr(data-label); display: block; font-size: 0.6875rem; line-height: 1rem; color: var(--axis-text);
+  }
+  /* The arrow or tick box in front of a row moves to the corner of the card. */
+  .stack-table > table > tbody > tr > td[data-label=""]:first-child { position: absolute; right: 0.75rem; top: 0.75rem; }
+  .stack-table > table > tbody > tr:has(> td[data-label=""]:first-child:not(:empty)) > td[data-title] { padding-right: 2rem; }
+  /* A lone delete button goes to the corner as well, instead of a line of its own. */
+  .stack-table > table > tbody > tr > td.phone-corner { position: absolute; right: 0.5rem; top: 0.5rem; }
+  .stack-table > table > tbody > tr:has(> td.phone-corner:not(:empty)) > td[data-title] { padding-right: 2rem; }
+  .stack-table > table > tbody > tr > td:empty,
+  .stack-table > table > tbody > tr > td.phone-hide { display: none; }
+}
+
+/* On paper: only the page itself, in black on white. */
+@media print {
+  aside, header.sticky, footer, nav, form, button:not(th > button), .no-print { display: none !important; }
+  body, .dark body { background: #fff !important; color: #000 !important; }
+  main { max-width: none !important; padding: 0 !important; }
+  .stack-table, section { border-color: #ccc !important; background: #fff !important; break-inside: avoid; }
+  main * { color: #000 !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

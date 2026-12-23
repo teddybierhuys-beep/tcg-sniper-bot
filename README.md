@@ -12,6 +12,9 @@ or pays on its own: every order is confirmed by you.
 
 ## What works today
 
+The app itself is in Dutch. The list of improvements from December 2026 is in
+[`docs/verbeterpunten.md`](docs/verbeterpunten.md).
+
 - **Login** – a single private account, created the first time you open the app.
   Passwords are hashed (bcrypt); login attempts are rate-limited (5 per minute).
 - **Overview dashboard** – every number comes from the database. Modules that are not
@@ -31,6 +34,10 @@ or pays on its own: every order is confirmed by you.
   - *Shops & links*: link a product to shops with its product page URL and per-order limit.
   - *Record check*: until automatic scanning exists, open the link and record stock and price
     yourself. This is stored as real data (source "manual") and shows on the Overview.
+- **Search by description** – on the start screen and in the Product Manager: describe a product in
+  your own words (Dutch, English, some German; typing mistakes are fine), e.g. *blikje met de
+  vuurdraak*. Works without an AI service; the words it knows are in
+  `backend/app/services/search_words.py`.
 - **Shop Manager** – retailers with monitoring method, status, terms notes and rules/limits
   (max per order, no resale, no automation, ...). A starter list of NL/EU retailers can be
   added with one click; all start as *Unverified* (Pokémon Center as *No automation*).

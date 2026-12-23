@@ -51,7 +51,7 @@ class EbayBrowseClient:
     def __init__(self, transport: httpx.BaseTransport | None = None):
         cfg = get_settings()
         if not ebay_configured():
-            raise EbayNotConfigured("Set EBAY_CLIENT_ID and EBAY_CLIENT_SECRET in backend/.env")
+            raise EbayNotConfigured("eBay is niet gekoppeld (EBAY_CLIENT_ID en EBAY_CLIENT_SECRET ontbreken).")
         self.marketplace = cfg.ebay_marketplace
         self._id, self._secret = cfg.ebay_client_id, cfg.ebay_client_secret
         self._http = httpx.Client(transport=transport, timeout=20)
@@ -68,7 +68,7 @@ class EbayBrowseClient:
         r = self._http.post(f"{API}/identity/v1/oauth2/token", headers={"Authorization": f"Basic {basic}"},
                             data={"grant_type": "client_credentials", "scope": SCOPE})
         if r.status_code != 200:
-            raise RuntimeError(f"eBay login failed (HTTP {r.status_code}). Check the eBay keys.")
+            raise RuntimeError(f"Inloggen bij eBay lukt niet (HTTP {r.status_code}). Controleer de eBay-sleutels.")
         body = r.json()
         self._token, self._token_expires = body["access_token"], time.time() + int(body.get("expires_in", 7200))
         return self._token
@@ -80,13 +80,13 @@ class EbayBrowseClient:
         elif query:
             params["q"] = query
         else:
-            raise ValueError("Need a UPC or a search query")
+            raise ValueError("Er is een EAN of zoekwoord nodig.")
         r = self._http.get(f"{API}/buy/browse/v1/item_summary/search", params=params,
                            headers={"Authorization": f"Bearer {self._auth()}", "X-EBAY-C-MARKETPLACE-ID": self.marketplace})
         if r.status_code == 429:
-            raise RuntimeError("eBay rate limit reached. Try again later.")
+            raise RuntimeError("eBay staat even geen nieuwe zoekopdrachten toe. Probeer het later opnieuw.")
         if r.status_code != 200:
-            raise RuntimeError(f"eBay search failed (HTTP {r.status_code})")
+            raise RuntimeError(f"Zoeken bij eBay is niet gelukt (HTTP {r.status_code}).")
         body = r.json()
         out = []
         for it in body.get("itemSummaries", []):

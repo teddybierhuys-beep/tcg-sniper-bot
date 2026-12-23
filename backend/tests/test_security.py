@@ -11,7 +11,9 @@ PUBLIC = {"/api/health", "/api/auth/setup", "/api/auth/login", "/api/auth/login/
           "/api/auth/signup", "/api/auth/forgot", "/api/billing/webhook",
           "/api/legal/{name}", "/api/auth/offer",   # terms and privacy statement: public texts
           # The public waiting list (rate limited; a personal code only shows that person's place in line).
-          "/api/waitlist", "/api/waitlist/stats", "/api/waitlist/me/{code}"}
+          "/api/waitlist", "/api/waitlist/stats", "/api/waitlist/me/{code}",
+          # Confirm or leave: protected by a signed link that only goes to the address itself.
+          "/api/waitlist/confirm", "/api/waitlist/leave", "/api/waitlist/leave-link"}
 
 
 def test_every_api_route_requires_login(client):

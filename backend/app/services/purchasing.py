@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.nl import STOCK_NL, euro, nl
 from app.database.base import utcnow
 from app.models import (
     ACTIVE_STATUSES, RESERVING_STATUSES, BudgetAllocation, BudgetScope, Product, ProductWatchlist,
@@ -48,8 +49,18 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def euro(cents: int | None) -> str:
-    return "—" if cents is None else f"€{cents / 100:,.2f}"
+SCOPE_NL = {"set": "deze set", "product": "dit product", "shop": "deze winkel"}
+STATUS_NL = {"detected": "nieuw", "evaluating": "nog niet in orde", "ready_for_review": "klaar om te bekijken",
+             "cart_prepared": "in je winkelwagen", "user_confirmed": "bevestigd", "ordered": "besteld",
+             "cancelled": "geannuleerd", "failed": "mislukt", "completed": "ontvangen"}
+
+
+def ago(minutes: float) -> str:
+    if minutes < 60:
+        return f"{minutes:.0f} minuten geleden"
+    if minutes < 48 * 60:
+        return f"{minutes / 60:.0f} uur geleden"
+    return f"{minutes / 1440:.0f} dagen geleden"
 
 
 # ---------- budget ----------
@@ -114,11 +125,11 @@ def shop_limit(db: Session, product: Product, shop: Shop) -> tuple[int | None, s
     wl = db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_id == product.id,
                                                   ProductWatchlist.shop_id == shop.id))
     if wl and wl.max_per_order:
-        limits.append((wl.max_per_order, f"{shop.name} sells at most {wl.max_per_order} per order of this product"))
+        limits.append((wl.max_per_order, f"{shop.name} verkoopt er maximaal {wl.max_per_order} per bestelling"))
     for r in shop.restrictions:
         if r.kind in ("max_per_order", "max_per_customer") and r.max_quantity:
-            label = "per order" if r.kind == "max_per_order" else "per customer"
-            limits.append((r.max_quantity, f"{shop.name} limit: {r.max_quantity} {label}"))
+            label = "per bestelling" if r.kind == "max_per_order" else "per klant"
+            limits.append((r.max_quantity, f"maximaal {r.max_quantity} {label} bij {shop.name}"))
     if not limits:
         return None, None
     return min(limits, key=lambda x: x[0])
@@ -148,7 +159,7 @@ def restriction_flags(shop: Shop) -> dict[str, list[str]]:
     flags: dict[str, list[str]] = {}
     for r in shop.restrictions:
         if r.kind in ("no_resale", "no_automation", "business_only"):
-            flags.setdefault(r.kind, []).append(r.description or r.kind.replace("_", " "))
+            flags.setdefault(r.kind, []).append(r.description or "zie de voorwaarden van de winkel")
     return flags
 
 
@@ -186,18 +197,18 @@ def verify(db: Session, prep: PurchasePreparation, settings: UserSettings) -> Ch
     # 1. Stock: a recent in-stock observation for this exact product at this shop.
     snap = latest_snapshot(db, product.id, shop.id)
     if snap is None:
-        res.add("stock", "In stock", False, f"No stock observation for {shop.name} yet. Check the shop and record it.")
+        res.add("stock", "Op voorraad", False, f"Nog niet gekeken bij {shop.name}. Kijk op de website en vul in wat je ziet.")
     else:
         age_min = (now - _aware(snap.observed_at)).total_seconds() / 60
         fresh = age_min <= STOCK_FRESH_MINUTES
         in_stock = snap.stock_status == StockStatus.in_stock
-        detail = (f"{snap.stock_status.value.replace('_', ' ')} at {shop.name}, observed {age_min:.0f} min ago"
-                  + (" (demo data)" if snap.is_demo else ""))
+        detail = (f"{STOCK_NL[snap.stock_status.value]} bij {shop.name}, {ago(age_min)} gecontroleerd"
+                  + (" (voorbeeld)" if snap.is_demo else ""))
         if in_stock and not fresh:
-            detail += f": older than {STOCK_FRESH_MINUTES} min, check again"
-        res.add("stock", "In stock", in_stock and fresh, detail)
+            detail += f". Dat is langer dan {STOCK_FRESH_MINUTES} minuten geleden, dus kijk opnieuw"
+        res.add("stock", "Op voorraad", in_stock and fresh, detail)
         if snap.quantity is not None and snap.quantity < prep.quantity:
-            res.add("stock_quantity", "Enough units", False, f"Shop shows only {snap.quantity} available")
+            res.add("stock_quantity", "Genoeg stuks", False, f"De winkel heeft er nog maar {snap.quantity}")
         if snap.product_url and not prep.product_url:
             prep.product_url = snap.product_url
         if snap.is_demo:
@@ -206,13 +217,13 @@ def verify(db: Session, prep: PurchasePreparation, settings: UserSettings) -> Ch
     # 2. Current price.
     price = snap.price_cents if snap else None
     if price is None:
-        res.add("price", "Current price known", False, "No current price recorded for this shop")
+        res.add("price", "Prijs bekend", False, "De prijs bij deze winkel is nog niet ingevuld")
     else:
         if prep.unit_price_cents is not None and prep.unit_price_cents != price:
-            res.add("price", "Current price known", True,
-                    f"Price changed from {euro(prep.unit_price_cents)} to {euro(price)}: totals updated", blocking=False)
+            res.add("price", "Prijs bekend", True,
+                    f"De prijs ging van {euro(prep.unit_price_cents)} naar {euro(price)}. Het totaal is bijgewerkt", blocking=False)
         else:
-            res.add("price", "Current price known", True, f"{euro(price)} per unit")
+            res.add("price", "Prijs bekend", True, f"{euro(price)} per stuk")
         prep.unit_price_cents = price
     if not prep.product_url:
         wl = db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_id == product.id,
@@ -226,81 +237,81 @@ def verify(db: Session, prep: PurchasePreparation, settings: UserSettings) -> Ch
 
     # 3. Your maximum price.
     if product.max_price_cents is None:
-        res.add("max_price", "Within your maximum price", True, "You set no maximum price for this product", blocking=False)
+        res.add("max_price", "Binnen je maximumprijs", True, "Je hebt geen maximumprijs ingesteld", blocking=False)
     elif unit is not None:
-        res.add("max_price", "Within your maximum price", unit <= product.max_price_cents,
-                f"{euro(unit)} vs your maximum {euro(product.max_price_cents)}")
+        res.add("max_price", "Binnen je maximumprijs", unit <= product.max_price_cents,
+                f"{euro(unit)}, jouw maximum is {euro(product.max_price_cents)}")
 
     # 4. Quantity: shop limit and your own maximum.
     limit, reason = shop_limit(db, product, shop)
     if limit is not None:
-        res.add("shop_limit", "Within the shop's purchase limit", prep.quantity <= limit,
-                f"{prep.quantity} requested; {reason}")
+        res.add("shop_limit", "Binnen de limiet van de winkel", prep.quantity <= limit,
+                f"Je wilt er {prep.quantity}; {reason}")
     else:
-        res.add("shop_limit", "Within the shop's purchase limit", True,
-                "No purchase limit recorded for this shop. Check the product page.", blocking=False)
+        res.add("shop_limit", "Binnen de limiet van de winkel", True,
+                "Er is geen limiet bekend. Kijk op de productpagina.", blocking=False)
     room = product_quantity_room(db, product, prep.id)
     if room is None:
-        res.add("own_max", "Within your maximum quantity", True, "You set no maximum quantity", blocking=False)
+        res.add("own_max", "Binnen je maximum aantal", True, "Je hebt geen maximum aantal ingesteld", blocking=False)
     else:
-        res.add("own_max", "Within your maximum quantity", prep.quantity <= room,
-                f"{prep.quantity} requested; room for {room} more (max {product.max_quantity}, "
-                f"bought {owned_quantity(db, product.id)}, reserved {reserved_quantity(db, product.id, prep.id)})")
+        res.add("own_max", "Binnen je maximum aantal", prep.quantity <= room,
+                f"Je wilt er {prep.quantity}; er is nog ruimte voor {room} (maximum {product.max_quantity}, "
+                f"gekocht {owned_quantity(db, product.id)}, gereserveerd {reserved_quantity(db, product.id, prep.id)})")
 
     # 5. Budget.
     total = prep.total_cents or 0
     b = budget_status(db, settings, exclude_id=prep.id)
     if b["remaining_cents"] is None:
-        res.add("budget", "Within budget", True, "No total budget set", blocking=False)
+        res.add("budget", "Binnen je budget", True, "Je hebt geen totaalbudget ingesteld", blocking=False)
     else:
-        res.add("budget", "Within budget", total <= b["remaining_cents"],
-                f"{euro(total)} vs {euro(b['remaining_cents'])} remaining")
+        res.add("budget", "Binnen je budget", total <= b["remaining_cents"],
+                f"{euro(total)}, je hebt nog {euro(b['remaining_cents'])} over")
     if b["max_purchase_cents"] is not None:
-        res.add("max_purchase", "Within your per-purchase limit", total <= b["max_purchase_cents"],
-                f"{euro(total)} vs limit {euro(b['max_purchase_cents'])}")
+        res.add("max_purchase", "Binnen je maximum per aankoop", total <= b["max_purchase_cents"],
+                f"{euro(total)}, jouw maximum is {euro(b['max_purchase_cents'])}")
     for a in allocation_usage(db, exclude_id=prep.id):
         applies = ((a["scope"] == "product" and a["scope_id"] == product.id) or (a["scope"] == "shop" and a["scope_id"] == shop.id)
                    or (a["scope"] == "set" and a["scope_id"] == product.set_id))
         if applies:
-            res.add(f"allocation_{a['id']}", f"Within {a['scope']} budget", total <= a["remaining_cents"],
-                    f"{euro(total)} vs {euro(a['remaining_cents'])} left of {euro(a['limit_cents'])}")
+            res.add(f"allocation_{a['id']}", f"Binnen budget voor {SCOPE_NL[a['scope']]}", total <= a["remaining_cents"],
+                    f"{euro(total)}, nog {euro(a['remaining_cents'])} over van {euro(a['limit_cents'])}")
 
     # 6. Profit.
     if unit is not None:
         prof = expected_profit(db, product, settings, unit, prep.quantity, prep.shipping_cents)
         if prof is None:
             prep.expected_profit_cents = None
-            res.add("profit", "Expected to be profitable", True,
-                    "No resale price known (no completed sales and no expected resale price)", blocking=False)
+            res.add("profit", "Naar verwachting winst", True,
+                    "Er is nog geen verkoopprijs bekend. Vul die in bij het product", blocking=False)
         else:
             prep.expected_profit_cents = prof["net_profit_cents"]
             per_unit = prof["net_profit_cents"] / prep.quantity
             meets = (per_unit >= settings.min_profit_cents and (prof["margin_pct"] or 0) >= float(settings.min_margin_pct)
                      and (prof["roi_pct"] or 0) >= float(settings.min_roi_pct))
-            detail = (f"{euro(prof['net_profit_cents'])} net ({prof['roi_pct']}% ROI) at {euro(prof['resale_cents'])} resale. "
+            detail = (f"{euro(prof['net_profit_cents'])} netto ({nl(prof['roi_pct'])}% rendement) bij verkoop voor {euro(prof['resale_cents'])}, "
                       f"{prof['basis']}")
             if prof["net_profit_cents"] <= 0:
-                res.add("profit", "Expected to be profitable", False, "Expected loss: " + detail)
+                res.add("profit", "Naar verwachting winst", False, "Verwacht verlies: " + detail)
             else:
-                res.add("profit", "Expected to be profitable", True, detail)
+                res.add("profit", "Naar verwachting winst", True, detail)
                 if not meets:
-                    res.add("thresholds", "Meets your minimum profit/margin/ROI", False, "Profitable, but below your minimums",
+                    res.add("thresholds", "Haalt je minimumwinst", False, "Wel winst, maar minder dan je minimum",
                             blocking=False)
 
     # 7. Shop rules.
     flags = restriction_flags(shop)
     if "no_resale" in flags:
-        res.add("no_resale", "Shop allows resale", False,
-                "This shop's terms forbid buying for resale: " + "; ".join(flags["no_resale"]))
+        res.add("no_resale", "Doorverkopen mag", False,
+                "Doorverkopen mag niet van deze winkel: " + "; ".join(flags["no_resale"]))
     if "business_only" in flags:
-        res.add("business_only", "Consumer purchase allowed", False,
-                "Business customers only: " + "; ".join(flags["business_only"]) + ". Only continue if you have a business account.",
+        res.add("business_only", "Ook voor particulieren", False,
+                "Alleen voor bedrijven: " + "; ".join(flags["business_only"]) + ". Ga alleen door als je een zakelijk account hebt.",
                 blocking=False)
     if "no_automation" in flags:
-        res.add("no_automation", "No automation used", True,
-                "Shop forbids automated buying. This app never orders for you; you buy manually on the website.", blocking=False)
+        res.add("no_automation", "Je koopt zelf", True,
+                "Automatisch kopen mag niet bij deze winkel. De app bestelt nooit voor je; dat doe je zelf op de website.", blocking=False)
     if shop.connection_status.value == "unsupported":
-        res.add("shop_supported", "Shop can be checked", True, "Manual-link only shop: verify everything on the website yourself.",
+        res.add("shop_supported", "Winkel te controleren", True, "Controleer bij deze winkel alles zelf op de website.",
                 blocking=False)
 
     prep.checks = res.checks
@@ -324,7 +335,7 @@ def create_preparation(db: Session, settings: UserSettings, product: Product, sh
                        plan_id: int | None = None, note: str | None = None) -> PurchasePreparation:
     dup = active_duplicate(db, product.id, shop.id)
     if dup is not None:
-        raise WorkflowError(f"There is already an open purchase (#{dup.id}) for this product at {shop.name}.")
+        raise WorkflowError(f"Er staat al een aankoop open voor dit product bij {shop.name} (nummer {dup.id}).")
     prep = PurchasePreparation(product_id=product.id, shop_id=shop.id, quantity=quantity, acquisition_plan_id=plan_id,
                                status=PurchaseStatus.detected, status_note=note, is_demo=product.is_demo or shop.is_demo)
     db.add(prep)
@@ -336,7 +347,7 @@ def create_preparation(db: Session, settings: UserSettings, product: Product, sh
 def run_verification(db: Session, prep: PurchasePreparation, settings: UserSettings) -> CheckResult:
     if prep.status not in (PurchaseStatus.detected, PurchaseStatus.evaluating, PurchaseStatus.ready_for_review,
                            PurchaseStatus.cart_prepared):
-        raise WorkflowError(f"A purchase with status '{prep.status.value}' can't be re-checked.")
+        raise WorkflowError(f"Deze aankoop is {STATUS_NL[prep.status.value]} en kun je niet meer controleren.")
     res = verify(db, prep, settings)
     if res.passed:
         if prep.status in (PurchaseStatus.detected, PurchaseStatus.evaluating):
@@ -349,7 +360,7 @@ def run_verification(db: Session, prep: PurchasePreparation, settings: UserSetti
 def set_status(prep: PurchasePreparation, new: PurchaseStatus, note: str | None = None) -> None:
     allowed = MANUAL_TRANSITIONS.get(prep.status, set())
     if new not in allowed:
-        raise WorkflowError(f"Can't go from '{prep.status.value}' to '{new.value}'.")
+        raise WorkflowError(f"Deze aankoop is {STATUS_NL[prep.status.value]} en kan niet naar {STATUS_NL[new.value]}.")
     prep.status = new
     if note:
         prep.status_note = note
@@ -358,8 +369,7 @@ def set_status(prep: PurchasePreparation, new: PurchaseStatus, note: str | None 
 def confirm(db: Session, prep: PurchasePreparation, settings: UserSettings) -> CheckResult:
     """The user decides to buy. Everything is checked again first; it only succeeds if all checks pass."""
     if prep.status not in (PurchaseStatus.ready_for_review, PurchaseStatus.cart_prepared):
-        raise WorkflowError("Only a purchase that is ready for review (or in your cart) can be confirmed.")
-    previous = prep.status
+        raise WorkflowError("Je kunt pas bevestigen als alle controles goed zijn.")
     res = verify(db, prep, settings)
     if not res.passed:
         prep.status = PurchaseStatus.evaluating
@@ -367,7 +377,7 @@ def confirm(db: Session, prep: PurchasePreparation, settings: UserSettings) -> C
     prep.status = PurchaseStatus.user_confirmed
     prep.user_confirmed = True
     prep.confirmed_at = utcnow()
-    prep.status_note = f"Confirmed by you (was {previous.value.replace('_', ' ')})"
+    prep.status_note = "Door jou bevestigd"
     return res
 
 
@@ -375,7 +385,7 @@ def register_order(db: Session, prep: PurchasePreparation, quantity: int, unit_p
                    order_reference: str | None, ordered_at: datetime | None) -> PurchaseHistory:
     """The user placed and paid the order on the shop's website and records what they actually paid."""
     if prep.status != PurchaseStatus.user_confirmed or not prep.user_confirmed:
-        raise WorkflowError("Confirm the purchase first, then buy it on the shop's website, then register the order.")
+        raise WorkflowError("Bevestig eerst de aankoop, koop daarna in de winkel en leg dan pas de bestelling vast.")
     when = ordered_at or utcnow()
     total = unit_price_cents * quantity + shipping_cents
     prep.status = PurchaseStatus.ordered
@@ -392,7 +402,7 @@ def register_order(db: Session, prep: PurchasePreparation, quantity: int, unit_p
         from app.services.bootstrap import get_or_create_settings
         settings = get_or_create_settings(db)
         deal = record_deal(db, settings, db.get(Product, prep.product_id), DealDecision.bought,
-                           reason=f"Ordered {quantity}× via the Purchase Manager", shop_id=prep.shop_id,
+                           reason=f"{quantity} besteld via Aankopen", shop_id=prep.shop_id,
                            preparation_id=prep.id, buy_price_cents=unit_price_cents)
         deal.is_demo = deal.is_demo or prep.is_demo
     return hist

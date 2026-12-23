@@ -10,7 +10,7 @@ from app.scanners.http import same_site
 def get_or_404(db: Session, model, obj_id: int, label: str):
     obj = db.get(model, obj_id)
     if obj is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{label} not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{label} niet gevonden. Vernieuw de pagina.")
     return obj
 
 

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.database.tenancy import without_demo
 from app.adapters.ebay_browse import EbayBrowseClient, EbayNotConfigured, ebay_configured
 from app.api.common import get_or_404, may_edit, require_edit
 from app.api.deps import get_current_user
@@ -56,15 +57,15 @@ def _obs_out(r: MarketSale, user: User) -> dict:
 @router.get("/market/sources")
 def sources() -> dict:
     return {"ebay_browse_configured": ebay_configured(),
-            "notes": {"cardmarket": "API closed to new applicants: enter prices manually",
-                      "ebay_sold": "Sold-price API is restricted to approved partners: enter sold prices manually",
-                      "ebay_browse": "Current listings (asking prices) via the free Browse API when keys are set"}}
+            "notes": {"cardmarket": "Geen koppeling mogelijk: vul prijzen zelf in",
+                      "ebay_sold": "eBay deelt verkochte prijzen niet: vul ze zelf in",
+                      "ebay_browse": "Vraagprijzen via eBay, zodra de koppeling is ingesteld"}}
 
 
 @router.get("/market")
 def market_list(db: Session = Depends(get_db), days: int = Query(default=30, ge=1, le=3650)) -> list[dict]:
     out, data = [], MarketData(db, days)
-    for p in db.scalars(select(Product).order_by(Product.priority, Product.name)).all():
+    for p in db.scalars(select(Product).where(without_demo(db, Product)).order_by(Product.priority, Product.name)).all():
         out.append({"product_id": p.id, "product": p.name, "language": p.language, "is_monitored": p.is_monitored,
                     "is_demo": p.is_demo, **market_overview(db, p.id, days, data=data)})
     return out
@@ -89,7 +90,7 @@ def add_observation(product_id: int, body: ObservationIn, db: Session = Depends(
     data["url"] = str(body.url) if body.url else None
     data["observed_at"] = body.observed_at or datetime.now(timezone.utc)
     if data["observed_at"] > datetime.now(timezone.utc) + timedelta(minutes=5):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Date cannot be in the future")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "De datum kan niet in de toekomst liggen.")
     row = MarketSale(product_id=product_id, match_confidence=MatchConfidence.verified, **data)
     db.add(row)
     db.commit()
@@ -99,7 +100,7 @@ def add_observation(product_id: int, body: ObservationIn, db: Session = Depends(
 @router.patch("/market/observations/{obs_id}")
 def set_confidence(obs_id: int, body: ConfidenceIn, db: Session = Depends(get_db),
                    user: User = Depends(get_current_user)) -> dict:
-    row = get_or_404(db, MarketSale, obs_id, "Observation")
+    row = get_or_404(db, MarketSale, obs_id, "Prijs")
     require_edit(user, row)
     row.match_confidence = body.match_confidence
     db.commit()
@@ -108,7 +109,7 @@ def set_confidence(obs_id: int, body: ConfidenceIn, db: Session = Depends(get_db
 
 @router.delete("/market/observations/{obs_id}", status_code=204)
 def delete_observation(obs_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    row = get_or_404(db, MarketSale, obs_id, "Observation")
+    row = get_or_404(db, MarketSale, obs_id, "Prijs")
     require_edit(user, row)
     db.delete(row)
     db.commit()
@@ -120,7 +121,7 @@ def delete_observation(obs_id: int, db: Session = Depends(get_db), user: User = 
 def refresh(request: Request, product_id: int, db: Session = Depends(get_db)) -> dict:
     p = db.scalar(select(Product).where(Product.id == product_id).options(selectinload(Product.identifiers)))
     if p is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Product not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Product niet gevonden.")
     try:
         client = EbayBrowseClient()
     except EbayNotConfigured as e:

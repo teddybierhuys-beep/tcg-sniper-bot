@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.common import conflict, get_or_404, may_edit, require_edit
 from app.api.deps import get_current_user
+from app.database.tenancy import without_demo
 from app.database.session import get_db
 from app.models import PokemonSet, Product, User
 from app.schemas.catalog import SetIn, SetOut
@@ -24,12 +25,12 @@ def _check_unique(db: Session, body: SetIn, exclude_id: int | None = None) -> No
     q = select(PokemonSet).where(PokemonSet.code == body.code, PokemonSet.language == body.language)
     existing = db.scalar(q)
     if existing and existing.id != exclude_id:
-        raise conflict(f"A set with code {body.code} in language {body.language} already exists ({existing.name})")
+        raise conflict(f"De set {existing.name} heeft al code {body.code} in taal {body.language}.")
 
 
 @router.get("", response_model=list[SetOut])
 def list_sets(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    sets = db.scalars(select(PokemonSet).options(selectinload(PokemonSet.schedule))
+    sets = db.scalars(select(PokemonSet).where(without_demo(db, PokemonSet)).options(selectinload(PokemonSet.schedule))
                       .order_by(PokemonSet.release_date.desc().nulls_first(), PokemonSet.name)).all()
     return [_out(db, s, user) for s in sets]
 
@@ -67,7 +68,7 @@ def delete_set(set_id: int, db: Session = Depends(get_db), user: User = Depends(
     s = get_or_404(db, PokemonSet, set_id, "Set")
     require_edit(user, s)
     if db.scalar(select(func.count(Product.id)).where(Product.set_id == s.id)):
-        raise conflict("This set still has products. Move or delete them first.")
+        raise conflict("Er zitten nog producten in deze set. Verplaats of verwijder die eerst.")
     db.delete(s)
     db.commit()
     return Response(status_code=204)

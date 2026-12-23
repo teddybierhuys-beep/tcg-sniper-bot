@@ -28,10 +28,10 @@ def user_from_cookie(request: Request, db: Session) -> User:
     to their workspace, so every query only sees that business's data."""
     token = request.cookies.get(get_settings().session_cookie_name)
     if not token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not logged in")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Je bent niet ingelogd.")
     session = db.scalar(select(UserSession).where(UserSession.token_hash == hash_token(token)))
     if session is None or _as_aware(session.expires_at) < datetime.now(timezone.utc):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Je bent uitgelogd omdat je een tijd niet actief was. Log opnieuw in.")
     user = session.user
     set_workspace(db, user.workspace_id)
     return user

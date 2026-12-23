@@ -33,7 +33,7 @@ export function ContactButton({ email }: { email: string }) {
       <button ref={button} type="button" title="Contact" aria-expanded={open} aria-controls="contact-panel"
         onClick={() => { setCopied(false); setOpen(!open); }}
         className="flex shrink-0 items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
-        <Mail size={16} aria-hidden /> <span className="sr-only sm:not-sr-only">Contact</span>
+        <Mail size={16} aria-hidden /> <span className="sr-only md:not-sr-only">Contact</span>
       </button>
       {open && (
         // Placed against the page header, so it also fits on a phone.

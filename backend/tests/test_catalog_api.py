@@ -34,7 +34,7 @@ def test_product_with_ean_and_duplicates(auth_client):
     assert p["ean"] == "00820650853470" and p["product_code"] == "ABC123" and p["set_code"] == "TS1"
     # same EAN on another product -> refused
     r2 = auth_client.post("/api/products", json={**body, "name": "Other", "product_code": None})
-    assert r2.status_code == 409 and "already belongs" in r2.json()["detail"]
+    assert r2.status_code == 409 and "hoort al bij" in r2.json()["detail"]
     # same name/language/set -> refused
     assert auth_client.post("/api/products", json={**body, "ean": None, "product_code": None}).status_code == 409
     # different language is a different product
@@ -94,7 +94,7 @@ def test_watchlist_and_manual_check_feed_overview(auth_client):
     assert r.json()["last_check"]["stock_status"] == "in_stock"
     ov = auth_client.get("/api/overview").json()
     assert ov["counts"]["products_in_stock"] == 1
-    assert ov["recent_scans"][0]["message"] == "Manual check"
+    assert ov["recent_scans"][0]["message"] == "Zelf gecontroleerd"
     # history now protects product and shop from deletion
     assert auth_client.delete(f"/api/products/{p['id']}").status_code == 409
     assert auth_client.delete(f"/api/shops/{shop['id']}").status_code == 409

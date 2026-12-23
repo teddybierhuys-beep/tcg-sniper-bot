@@ -94,6 +94,10 @@ class Settings(BaseSettings):
     # E-mail (password reset) through Resend (https://resend.com). Without a key, no e-mails are sent.
     resend_api_key: str = ""
     mail_from: str = ""            # e.g. "LootTracker <noreply@loottracker.nl>"
+    # How long personal data is kept (also stated in app/legal/privacy.md): waiting-list entries after
+    # joining, and a business's data after its trial or subscription ended.
+    waitlist_retention_days: int = 365
+    inactive_retention_days: int = 365
     support_email: str = ""        # shown to customers as contact address
     # Who offers the app: filled in on the terms, privacy statement and data processing agreement.
     legal_name: str = ""           # official (trade) name as registered with the KvK

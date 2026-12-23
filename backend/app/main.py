@@ -2,23 +2,25 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy.exc import DataError, IntegrityError
 
 from app.api import (
     acquisition, admin, auth, billing, demo, health, intel, inventory, market, overview, products, purchases, releases, scanner, settings,
-    sets, shops, simple, team, whatnot, platforms, legal, feedback, waitlist,
+    sets, shops, simple, team, whatnot, platforms, legal, feedback, waitlist, search,
 )
 from app.core.config import get_settings, production_problems
+from app.core.form_errors import explain
 from app.core.middleware import BodyLimitMiddleware, SecurityMiddleware
 from app.core.logging import setup_logging
 from app.core.rate_limit import limiter
 from app.database.session import SessionLocal
 from app.services.bootstrap import ensure_builtin_data
+from app.services.known_shops import translate_starter_notes
 from app.services.scheduler import start_scheduler, stop_scheduler
 
 log = logging.getLogger("pokemon_sniper")
@@ -34,11 +36,16 @@ async def lifespan(_: FastAPI):
         log.info("Development mode (ENVIRONMENT=development). Use ENVIRONMENT=production when deploying.")
     with SessionLocal() as db:
         ensure_builtin_data(db)
+        translate_starter_notes(db)
     if cfg.scheduler_enabled:
         start_scheduler()
     log.info("LootTracker API started")
     yield
     stop_scheduler()
+
+
+def too_many(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    return JSONResponse(status_code=429, content={"detail": "Dat waren even te veel pogingen. Wacht een paar minuten en probeer het opnieuw."})
 
 
 def create_app() -> FastAPI:
@@ -50,7 +57,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title=cfg.app_name, lifespan=lifespan, docs_url=None if production else "/docs",
                   redoc_url=None, openapi_url=None if production else "/openapi.json")
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    app.add_exception_handler(RateLimitExceeded, too_many)
     app.add_middleware(SlowAPIMiddleware)
     app.add_middleware(SecurityMiddleware, allowed_origins=cfg.allowed_origins, hsts=production)
     app.add_middleware(
@@ -58,6 +65,12 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type"],
     )
     app.add_middleware(BodyLimitMiddleware)   # added last = runs first
+
+    @app.exception_handler(RequestValidationError)
+    async def wrong_input(request: Request, exc: RequestValidationError):
+        """Says in Dutch which field is wrong, instead of the library's English text. What was typed
+        is left out of the answer (it can be a password)."""
+        return JSONResponse(status_code=422, content={"detail": explain(exc.errors())})
 
     @app.exception_handler(DataError)
     @app.exception_handler(OverflowError)
@@ -75,10 +88,10 @@ def create_app() -> FastAPI:
     @app.exception_handler(Exception)
     async def unhandled(request: Request, exc: Exception):
         log.exception("Unhandled error on %s %s", request.method, request.url.path)
-        return JSONResponse(status_code=500, content={"detail": "Internal error. Check the server log."})
+        return JSONResponse(status_code=500, content={"detail": "Er ging iets mis aan onze kant. Probeer het zo nog eens."})
 
     for module in (health, auth, settings, overview, demo, sets, products, shops, releases, scanner, market,
-                   purchases, acquisition, inventory, intel, team, simple, whatnot, platforms, billing, admin, legal, feedback, waitlist):
+                   purchases, acquisition, inventory, intel, team, simple, whatnot, platforms, billing, admin, legal, feedback, waitlist, search):
         app.include_router(module.router)
     return app
 

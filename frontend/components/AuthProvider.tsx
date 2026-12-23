@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api, LOGGED_OUT } from "@/lib/api";
+import { forgetSaved } from "@/lib/list";
 
 export type AuthStatus = {
   setup_required: boolean; authenticated: boolean; username: string | null; is_owner?: boolean; simple_mode?: boolean;
@@ -17,6 +18,9 @@ type AuthContextValue = {
   logout: () => Promise<void>;
 };
 
+/** Set when the login ended by itself, so the login page can say why you are there. */
+export const EXPIRED_KEY = "lt-session-ended";
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -25,22 +29,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await api<AuthStatus>("/api/auth/status"));
+      const now = await api<AuthStatus>("/api/auth/status");
+      if (now.authenticated && now.username) forgetSaved(now.username);
+      setStatus(now);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Cannot reach the backend");
+      setError(e instanceof Error ? e.message : "Geen verbinding met de server");
     }
   }, []);
 
   const logout = useCallback(async () => {
     await api("/api/auth/logout", { method: "POST" });
+    forgetSaved(null);
     await refresh();
   }, [refresh]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial auth check on mount
     void refresh();
-    const onLoggedOut = () => void refresh();
+    const onLoggedOut = () => {
+      try { sessionStorage.setItem(EXPIRED_KEY, "1"); } catch { /* private mode */ }
+      void refresh();
+    };
     window.addEventListener(LOGGED_OUT, onLoggedOut);
     return () => window.removeEventListener(LOGGED_OUT, onLoggedOut);
   }, [refresh]);

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.common import get_or_404
 from app.api.deps import get_current_user
+from app.database.tenancy import without_demo
 from app.database.session import get_db
 from app.models import PokemonSet, Product, ProductWatchlist, ScheduleStatus
 from app.schemas.catalog import ScheduleIn, ScheduleOut
@@ -45,7 +46,7 @@ def _load(db: Session, set_id: int) -> PokemonSet:
 @router.get("")
 def list_releases(include_past: bool = False, db: Session = Depends(get_db)) -> list[dict]:
     today = datetime.now(timezone.utc).date()
-    stmt = select(PokemonSet).where(PokemonSet.release_date.is_not(None)).options(
+    stmt = select(PokemonSet).where(PokemonSet.release_date.is_not(None), without_demo(db, PokemonSet)).options(
         selectinload(PokemonSet.schedule),
         selectinload(PokemonSet.products).selectinload(Product.watchlists).selectinload(ProductWatchlist.shop),
         selectinload(PokemonSet.products).selectinload(Product.category),

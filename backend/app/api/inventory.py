@@ -12,7 +12,7 @@ from app.database.session import get_db
 from app.models import DealDecision, DealRecord, Product, PurchaseHistory, SaleRecord, Shop
 from app.services.bootstrap import get_or_create_settings
 from app.services.inventory import (
-    InventoryError, deal_out, deals_summary, inventory, lot_out, monthly, record_deal, validate_sale_quantity,
+    InventoryError, deal_out, deals_summary, inventory, lot_out, monthly, record_deal, sold_quantity, validate_sale_quantity,
 )
 
 router = APIRouter(prefix="/api", tags=["inventory"], dependencies=[Depends(get_current_user)])
@@ -36,6 +36,11 @@ class LotIn(BaseModel):
 class LotUpdate(BaseModel):
     location: str | None = Field(default=None, max_length=120)
     notes: str | None = Field(default=None, max_length=2000)
+    # Only for stock you added yourself; what a registered order cost stays as it was recorded.
+    quantity: int | None = Field(default=None, ge=1, le=10_000)
+    unit_price_cents: int | None = Field(default=None, ge=0, le=10_000_000)
+    shipping_cents: int | None = Field(default=None, ge=0, le=1_000_000)
+    ordered_at: datetime | None = None
 
 
 class SaleIn(BaseModel):
@@ -63,7 +68,7 @@ def get_inventory(db: Session = Depends(get_db)):
 @router.post("/inventory/lots", status_code=201)
 def add_lot(body: LotIn, db: Session = Depends(get_db)):
     product = get_or_404(db, Product, body.product_id, "Product")
-    shop = get_or_404(db, Shop, body.shop_id, "Shop") if body.shop_id else None
+    shop = get_or_404(db, Shop, body.shop_id, "Winkel") if body.shop_id else None
     data = body.model_dump(exclude_none=True)
     lot = PurchaseHistory(**data, total_cents=body.unit_price_cents * body.quantity + body.shipping_cents,
                           is_demo=product.is_demo or bool(shop and shop.is_demo))
@@ -74,19 +79,30 @@ def add_lot(body: LotIn, db: Session = Depends(get_db)):
 
 @router.patch("/inventory/lots/{lot_id}")
 def update_lot(lot_id: int, body: LotUpdate, db: Session = Depends(get_db)):
-    lot = get_or_404(db, PurchaseHistory, lot_id, "Inventory item")
+    lot = get_or_404(db, PurchaseHistory, lot_id, "Voorraadregel")
     lot.location, lot.notes = body.location, body.notes
+    changes = {k: v for k, v in body.model_dump(include={"quantity", "unit_price_cents", "shipping_cents", "ordered_at"}).items()
+               if v is not None}
+    if changes:
+        if lot.preparation_id is not None:
+            raise conflict("Deze regel hoort bij een vastgelegde bestelling. Je kunt alleen de plek en de notitie aanpassen.")
+        sold = sold_quantity(db, lot.id)
+        if changes.get("quantity", lot.quantity) < sold:
+            raise conflict(f"Je hebt hier al {sold} van verkocht, dus het aantal kan niet lager zijn dan {sold}.")
+        for key, value in changes.items():
+            setattr(lot, key, value)
+        lot.total_cents = lot.unit_price_cents * lot.quantity + lot.shipping_cents
     db.commit()
     return lot_out(db, lot, get_or_create_settings(db))
 
 
 @router.delete("/inventory/lots/{lot_id}", status_code=204)
 def delete_lot(lot_id: int, db: Session = Depends(get_db)):
-    lot = get_or_404(db, PurchaseHistory, lot_id, "Inventory item")
+    lot = get_or_404(db, PurchaseHistory, lot_id, "Voorraadregel")
     if lot.preparation_id is not None:
-        raise conflict("This item comes from a registered order in the Purchase Manager and is kept as history.")
+        raise conflict("Deze regel hoort bij een vastgelegde bestelling en blijft bewaard.")
     if db.scalar(select(SaleRecord.id).where(SaleRecord.lot_id == lot.id).limit(1)):
-        raise conflict("Delete its sales first.")
+        raise conflict("Verwijder eerst de verkopen van deze regel.")
     db.delete(lot)
     db.commit()
     return Response(status_code=204)
@@ -94,7 +110,7 @@ def delete_lot(lot_id: int, db: Session = Depends(get_db)):
 
 @router.post("/inventory/lots/{lot_id}/sales", status_code=201)
 def add_sale(lot_id: int, body: SaleIn, db: Session = Depends(get_db)):
-    lot = get_or_404(db, PurchaseHistory, lot_id, "Inventory item")
+    lot = get_or_404(db, PurchaseHistory, lot_id, "Voorraadregel")
     try:
         validate_sale_quantity(db, lot, body.quantity)
     except InventoryError as e:
@@ -104,9 +120,26 @@ def add_sale(lot_id: int, body: SaleIn, db: Session = Depends(get_db)):
     return lot_out(db, lot, get_or_create_settings(db))
 
 
+@router.put("/sales/{sale_id}")
+def update_sale(sale_id: int, body: SaleIn, db: Session = Depends(get_db)):
+    """Correct a typing mistake without deleting the sale first. No date sent = the date stays."""
+    sale = get_or_404(db, SaleRecord, sale_id, "Verkoop")
+    lot = get_or_404(db, PurchaseHistory, sale.lot_id, "Voorraadregel")
+    try:
+        validate_sale_quantity(db, lot, body.quantity, exclude_sale_id=sale.id)
+    except InventoryError as e:
+        raise _bad(e) from e
+    for key, value in body.model_dump(exclude={"sold_at"}).items():
+        setattr(sale, key, value)
+    if body.sold_at is not None:
+        sale.sold_at = body.sold_at
+    db.commit()
+    return lot_out(db, lot, get_or_create_settings(db))
+
+
 @router.delete("/sales/{sale_id}", status_code=204)
 def delete_sale(sale_id: int, db: Session = Depends(get_db)):
-    db.delete(get_or_404(db, SaleRecord, sale_id, "Sale"))
+    db.delete(get_or_404(db, SaleRecord, sale_id, "Verkoop"))
     db.commit()
     return Response(status_code=204)
 
@@ -143,7 +176,7 @@ def add_deal(body: DealIn, db: Session = Depends(get_db)):
     product = get_or_404(db, Product, body.product_id, "Product")
     if body.decision == DealDecision.bought:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            "'Bought' is recorded automatically when you register an order in the Purchase Manager.")
+                            "Gekocht komt hier vanzelf in als je bij Aankopen een bestelling vastlegt.")
     settings = get_or_create_settings(db)
     d = record_deal(db, settings, product, body.decision, body.reason)
     db.commit()
@@ -152,9 +185,9 @@ def add_deal(body: DealIn, db: Session = Depends(get_db)):
 
 @router.patch("/deals/{deal_id}")
 def update_deal(deal_id: int, body: DealUpdate, db: Session = Depends(get_db)):
-    d = get_or_404(db, DealRecord, deal_id, "Deal")
+    d = get_or_404(db, DealRecord, deal_id, "Beslissing")
     if (d.decision == DealDecision.bought) != (body.decision == DealDecision.bought):
-        raise conflict("A bought deal is linked to an order and can't change into skipped/watching (or the other way round).")
+        raise conflict("Een aankoop hoort bij een bestelling en kun je niet veranderen in overgeslagen of in de gaten houden.")
     d.decision, d.reason = body.decision, body.reason
     db.commit()
     return deal_out(db, d, get_or_create_settings(db))
@@ -162,6 +195,6 @@ def update_deal(deal_id: int, body: DealUpdate, db: Session = Depends(get_db)):
 
 @router.delete("/deals/{deal_id}", status_code=204)
 def delete_deal(deal_id: int, db: Session = Depends(get_db)):
-    db.delete(get_or_404(db, DealRecord, deal_id, "Deal"))
+    db.delete(get_or_404(db, DealRecord, deal_id, "Beslissing"))
     db.commit()
     return Response(status_code=204)

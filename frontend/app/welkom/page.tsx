@@ -22,6 +22,7 @@ export default function WelcomePage() {
   const [ticket, setTicket] = useState<string | null>(null);   // new password saved; 2-step code still needed
 
   useEffect(() => {
+    document.title = "Welkom bij LootTracker";
     const c = window.location.hash.replace(/^#/, "");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read the code from the link once
     setCode(c);

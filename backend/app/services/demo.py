@@ -73,7 +73,7 @@ def seed_demo_data(db: Session, days: int = 30, seed: int = 42) -> None:
             db.add(ScannerLog(shop_id=shops[0].id, product_id=product.id, started_at=t,
                               finished_at=t + timedelta(seconds=2),
                               result=ScanResult.success if ok else ScanResult.error,
-                              message=None if ok else "Demo: simulated timeout", is_demo=True))
+                              message=None if ok else "Voorbeeld: winkel reageerde niet", is_demo=True))
     # Fictional market data: completed sales and asking prices, clearly marked as demo.
     resale = {0: 21500, 1: 7900, 2: 4200}
     for idx, (product, _) in enumerate(products[:3]):

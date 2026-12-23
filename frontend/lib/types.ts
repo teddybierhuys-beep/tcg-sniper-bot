@@ -52,6 +52,17 @@ export type Shop = {
   default_shipping_cents: number | null; free_shipping_from_cents: number | null;
 };
 
+// GET /api/search: products that fit a description in someone's own words
+export type SearchResult = {
+  understood: { word: string; found: string }[]; unknown: string[]; missing: string[]; total: number;
+  products: {
+    id: number; name: string; language: string; variant: string | null; set_name: string | null; category_name: string | null;
+    is_demo: boolean; strong: boolean; matched: { word: string; found: string }[];
+    shops: { shop: string; url: string | null; status: string | null; price_cents: number | null; seen_at: string | null }[];
+  }[];
+  pages: { id: number; url: string; name: string; shop: string; strong: boolean }[];
+};
+
 export type MatchResult = {
   product_id: number; product_name: string; method: string; confidence: string;
   score: number; needs_review: boolean; reason: string;

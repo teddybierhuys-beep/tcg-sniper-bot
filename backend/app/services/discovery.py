@@ -79,9 +79,9 @@ def discover_shop(db: Session, shop: Shop, client: PoliteClient) -> int:
         db.add(DiscoveredPage(shop_id=shop.id, url=url))
         if not first_run and alerts < MAX_ALERTS_PER_RUN:
             alerts += alert_everyone(db, category="new_page", key=f"new_page:{shop.id}:{url}"[:200], shop_id=shop.id, url=url,
-                                title=f"New page at {shop.name}: {page_name(url)}",
-                                body="This Pokémon product page just appeared. Stock is not known yet: "
-                                     "open it, and add it to your watch list to get stock alerts.")
+                                title=f"Nieuw bij {shop.name}: {page_name(url)}",
+                                body="Deze productpagina is net verschenen. De voorraad is nog niet bekend: "
+                                     "bekijk hem en ga hem volgen om een melding te krijgen.")
     shop.sitemap_checked_at = datetime.now(timezone.utc)
     db.commit()
     if new:

@@ -85,7 +85,7 @@ def confirm_plan(plan_id: int, db: Session = Depends(get_db)):
 def cancel_plan(plan_id: int, db: Session = Depends(get_db)):
     plan = get_or_404(db, AcquisitionPlan, plan_id, "Plan")
     if plan.status != PlanStatus.draft:
-        raise conflict("Only a draft plan can be cancelled. Cancel its purchases on the Purchases page instead.")
+        raise conflict("Alleen een concept kun je annuleren. Annuleer de aankopen zelf bij Aankopen.")
     plan.status = PlanStatus.cancelled
     db.commit()
     return plan_out(plan)
@@ -153,7 +153,7 @@ def _apply(s: SupplierLead, body: SupplierIn) -> None:
         data[key] = str(data[key]) if data[key] else None
     if data["verified"] and not data["source_url"]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
-                            "A supplier can only be marked verified with a source link (where you confirmed the details).")
+                            "Vul eerst de link in waar je de gegevens hebt gecontroleerd.")
     for k, v in data.items():
         setattr(s, k, v)
 
@@ -173,32 +173,32 @@ def create_supplier(body: SupplierIn, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError as e:
         db.rollback()
-        raise conflict("A supplier with this name already exists.") from e
+        raise conflict("Er staat al een groothandel met deze naam in je lijst.") from e
     return supplier_out(s, db)
 
 
 @router.put("/suppliers/{supplier_id}")
 def update_supplier(supplier_id: int, body: SupplierIn, db: Session = Depends(get_db)):
-    s = get_or_404(db, SupplierLead, supplier_id, "Supplier")
+    s = get_or_404(db, SupplierLead, supplier_id, "Groothandel")
     _apply(s, body)
     try:
         db.commit()
     except IntegrityError as e:
         db.rollback()
-        raise conflict("A supplier with this name already exists.") from e
+        raise conflict("Er staat al een groothandel met deze naam in je lijst.") from e
     return supplier_out(s, db)
 
 
 @router.delete("/suppliers/{supplier_id}", status_code=204)
 def delete_supplier(supplier_id: int, db: Session = Depends(get_db)):
-    db.delete(get_or_404(db, SupplierLead, supplier_id, "Supplier"))
+    db.delete(get_or_404(db, SupplierLead, supplier_id, "Groothandel"))
     db.commit()
     return Response(status_code=204)
 
 
 @router.post("/suppliers/{supplier_id}/quotes", status_code=201)
 def add_quote(supplier_id: int, body: QuoteIn, db: Session = Depends(get_db)):
-    s = get_or_404(db, SupplierLead, supplier_id, "Supplier")
+    s = get_or_404(db, SupplierLead, supplier_id, "Groothandel")
     if body.product_id is not None:
         get_or_404(db, Product, body.product_id, "Product")
     q = SupplierQuote(supplier_id=s.id, **body.model_dump())
@@ -209,9 +209,9 @@ def add_quote(supplier_id: int, body: QuoteIn, db: Session = Depends(get_db)):
 
 @router.delete("/suppliers/{supplier_id}/quotes/{quote_id}", status_code=204)
 def delete_quote(supplier_id: int, quote_id: int, db: Session = Depends(get_db)):
-    q = get_or_404(db, SupplierQuote, quote_id, "Quote")
+    q = get_or_404(db, SupplierQuote, quote_id, "Offerte")
     if q.supplier_id != supplier_id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Quote not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Offerte niet gevonden.")
     db.delete(q)
     db.commit()
     return Response(status_code=204)

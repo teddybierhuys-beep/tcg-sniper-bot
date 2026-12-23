@@ -5,20 +5,23 @@ from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
+from app.core.security import verify_password
 from app.database.base import Base
 from app.database.session import get_db
-from app.models import ProductWatchlist, SharedOrOwn, TenantScoped, User, Workspace
-from app.services import billing, terms
+from app.database.tenancy import scoped
+from app.models import LoginLink, ProductWatchlist, SharedOrOwn, TenantScoped, User, Workspace
+from app.schemas.auth import EMAIL, login_name
+from app.services import billing, mail, privacy, terms
 
 router = APIRouter(prefix="/api", tags=["billing"])
 log = logging.getLogger(__name__)
@@ -116,7 +119,53 @@ def export(request: Request, user: User = Depends(_owner), db: Session = Depends
         if issubclass(cls, (TenantScoped, SharedOrOwn)):
             data["tables"][cls.__tablename__] = [
                 _row(o) for o in db.scalars(select(cls).where(cls.workspace_id == user.workspace_id)).all()]
+    data["tables"]["waitlist_entries"] = [_row(e) for e in privacy.waitlist_entries_of(db, user.workspace_id)]
     return data
+
+
+class AccountUpdate(BaseModel):
+    business_name: str = Field(min_length=2, max_length=120)
+    email: str | None = Field(default=None, max_length=254, pattern=EMAIL)
+    password: str = Field(max_length=200)
+
+
+@router.get("/account")
+def account(user: User = Depends(_owner)):
+    return {"business_name": user.workspace.name, "email": user.email, "username": user.username}
+
+
+@router.put("/account")
+@limiter.limit("5/minute")
+def update_account(request: Request, body: AccountUpdate, background: BackgroundTasks, user: User = Depends(_owner),
+                   db: Session = Depends(get_db)):
+    """Correct the business name or the owner's e-mail address (the right to rectification)."""
+    if not verify_password(body.password, user.password_hash):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Je wachtwoord klopt niet.")
+    name = body.business_name.strip()
+    if len(name) < 2:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Vul de naam van je bedrijf in.")
+    old, new = user.email, (body.email or "").strip().lower() or user.email
+    ws = user.workspace
+    if new != old:
+        with scoped(db, None):   # addresses are unique across all businesses
+            taken = db.scalar(select(User.id).where(User.id != user.id, or_(func.lower(User.email) == new,
+                                                                           func.lower(User.username) == new)))
+        if taken:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Dit e-mailadres kan niet gebruikt worden.")
+        if old and user.username == login_name(old):   # people who signed up log in with their address
+            user.username = login_name(new)
+        user.email = new
+        # A "forgot password" link sent to the old address must stop working.
+        db.execute(delete(LoginLink).where(LoginLink.user_id == user.id))
+        if old:
+            background.add_task(
+                mail.send, old, "Je e-mailadres bij LootTracker is gewijzigd",
+                "Hallo,\n\nHet e-mailadres van je LootTracker-account is zojuist gewijzigd. Vanaf nu gebruiken we "
+                "dit adres niet meer.\n\nWas jij dit niet? Neem dan meteen contact met ons op.\n")
+    ws.name = name
+    db.commit()
+    background.add_task(billing.update_customer, ws.billing_customer_id, name, new)
+    return {"business_name": ws.name, "email": user.email, "username": user.username}
 
 
 FILE_TYPES = {
@@ -161,25 +210,7 @@ def delete_account(request: Request, body: DeleteAccountIn, response: Response, 
     except billing.BillingError as e:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e) + " Je account is niet verwijderd.") from e
     wid = ws.id
-    db.expunge_all()
-    from app.database.tenancy import set_workspace
-    set_workspace(db, None)
-    _delete_workspace(db, wid)
+    privacy.delete_workspace(db, wid)
     response.delete_cookie(get_settings().session_cookie_name, path="/")
     log.info("Workspace %s deleted by its owner", wid)
     return {"ok": True}
-
-
-def _delete_workspace(db: Session, wid: int) -> None:
-    """Delete in dependency order (children first), so it works on every database."""
-    from sqlalchemy import delete
-    tables = [t for t in reversed(Base.metadata.sorted_tables) if "workspace_id" in t.c]
-    for t in tables:
-        if t.name == "users":
-            user_ids = select(t.c.id).where(t.c.workspace_id == wid)
-            for child in ("user_sessions", "login_links"):
-                ct = Base.metadata.tables[child]
-                db.execute(delete(ct).where(ct.c.user_id.in_(user_ids)))
-        db.execute(delete(t).where(t.c.workspace_id == wid))
-    db.execute(delete(Workspace.__table__).where(Workspace.__table__.c.id == wid))
-    db.commit()

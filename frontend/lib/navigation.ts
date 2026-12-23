@@ -15,45 +15,45 @@ export type NavGroup = { title: string; icon: LucideIcon; items: NavItem[] };
 // Pages appear as links only once they are built.
 export const NAV_TOP: NavItem[] = [
   { label: "Snel overzicht", href: "/simple", icon: Zap, built: true, phase: 9 },
-  { label: "Overview", href: "/", icon: LayoutDashboard, built: true, phase: 1 },
+  { label: "Overzicht", href: "/", icon: LayoutDashboard, built: true, phase: 1 },
 ];
 
 export const NAV_GROUPS: NavGroup[] = [
   {
     title: "Producten en winkels", icon: Package,
     items: [
-      { label: "Product Manager", href: "/products", icon: Package, built: true, phase: 2 },
-      { label: "Set Manager", href: "/sets", icon: Layers, built: true, phase: 2 },
-      { label: "Shop Manager", href: "/shops", icon: Store, built: true, phase: 2 },
-      { label: "Release Planner", href: "/releases", icon: CalendarDays, built: true, phase: 2 },
+      { label: "Producten", href: "/products", icon: Package, built: true, phase: 2 },
+      { label: "Sets", href: "/sets", icon: Layers, built: true, phase: 2 },
+      { label: "Winkels", href: "/shops", icon: Store, built: true, phase: 2 },
+      { label: "Releaseplanner", href: "/releases", icon: CalendarDays, built: true, phase: 2 },
     ],
   },
   {
     title: "Inkopen", icon: ShoppingCart,
     items: [
-      { label: "Live Stock", href: "/stock", icon: Activity, built: true, phase: 3 },
-      { label: "Opportunity Scanner", href: "/opportunities", icon: Radar, built: true, phase: 4 },
-      { label: "Purchase Manager", href: "/purchases", icon: ShoppingCart, built: true, phase: 5 },
-      { label: "Multi-Shop Acquisition", href: "/acquisition", icon: Network, built: true, phase: 5 },
-      { label: "Wholesale Finder", href: "/wholesale", icon: Building2, built: true, phase: 5 },
-      { label: "Budget Manager", href: "/budget", icon: Wallet, built: true, phase: 6 },
+      { label: "Live voorraad", href: "/stock", icon: Activity, built: true, phase: 3 },
+      { label: "Kansenscanner", href: "/opportunities", icon: Radar, built: true, phase: 4 },
+      { label: "Aankopen", href: "/purchases", icon: ShoppingCart, built: true, phase: 5 },
+      { label: "Inkoopplanner", href: "/acquisition", icon: Network, built: true, phase: 5 },
+      { label: "Groothandels", href: "/wholesale", icon: Building2, built: true, phase: 5 },
+      { label: "Budget", href: "/budget", icon: Wallet, built: true, phase: 6 },
     ],
   },
   {
     title: "Voorraad en verkoop", icon: Boxes,
     items: [
-      { label: "Inventory Manager", href: "/inventory", icon: Boxes, built: true, phase: 6 },
+      { label: "Mijn voorraad", href: "/inventory", icon: Boxes, built: true, phase: 6 },
       { label: "Verkoopplatformen", href: "/platformen", icon: Percent, built: true, phase: 10 },
-      { label: "Deal History", href: "/deals", icon: ScrollText, built: true, phase: 6 },
+      { label: "Beslissingen", href: "/deals", icon: ScrollText, built: true, phase: 6 },
     ],
   },
   {
     title: "Prijzen en winst", icon: LineChart,
     items: [
-      { label: "Market Intelligence", href: "/market", icon: LineChart, built: true, phase: 4 },
-      { label: "Price History", href: "/prices", icon: History, built: true, phase: 4 },
-      { label: "Profit Calculator", href: "/profit", icon: Calculator, built: true, phase: 4 },
-      { label: "AI Analyst", href: "/analyst", icon: Bot, built: true, phase: 7 },
+      { label: "Marktprijzen", href: "/market", icon: LineChart, built: true, phase: 4 },
+      { label: "Prijsverloop", href: "/prices", icon: History, built: true, phase: 4 },
+      { label: "Winstrekenaar", href: "/profit", icon: Calculator, built: true, phase: 4 },
+      { label: "AI-analist", href: "/analyst", icon: Bot, built: true, phase: 7 },
     ],
   },
   {
@@ -63,7 +63,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Abonnement", href: "/abonnement", icon: CreditCard, built: true, phase: 10, customerOnly: true },
       { label: "Feedback geven", href: "/feedback", icon: MessageSquare, built: true, phase: 10, customerOnly: true },
       { label: "Klanten (beheer)", href: "/beheer", icon: ShieldCheck, built: true, phase: 10, adminOnly: true },
-      { label: "Settings", href: "/settings", icon: Settings, built: true, phase: 1 },
+      { label: "Instellingen", href: "/settings", icon: Settings, built: true, phase: 1 },
     ],
   },
 ];
@@ -78,3 +78,20 @@ export const SIMPLE_NAV: NavItem[] = [
   { label: "Feedback geven", href: "/feedback", icon: MessageSquare, built: true, phase: 10, customerOnly: true },
   { label: "Klanten (beheer)", href: "/beheer", icon: ShieldCheck, built: true, phase: 10, adminOnly: true },
 ];
+
+const visible = (items: NavItem[], admin: boolean) => items.filter((i) => i.built && (admin ? !i.customerOnly : !i.adminOnly));
+
+/** What this person sees in the menu: loose pages on top, then the groups (none in simple mode). */
+export function menuFor(simple: boolean, admin: boolean): { top: NavItem[]; groups: NavGroup[] } {
+  if (simple) return { top: visible(SIMPLE_NAV, admin), groups: [] };
+  return {
+    top: visible(NAV_TOP, admin),
+    groups: NAV_GROUPS.map((g) => ({ ...g, items: visible(g.items, admin) })).filter((g) => g.items.length > 0),
+  };
+}
+
+/** The pages this person can open, in menu order. */
+export function pagesFor(simple: boolean, admin: boolean): NavItem[] {
+  const { top, groups } = menuFor(simple, admin);
+  return [...top, ...groups.flatMap((g) => g.items)];
+}

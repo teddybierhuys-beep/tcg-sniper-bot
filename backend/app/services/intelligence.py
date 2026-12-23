@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.nl import nl
 from app.models import (
     MarketListingStats, MarketPriceKind, MarketSale, MatchConfidence, Product, PurchaseHistory, SaleRecord, Shop,
     StockSnapshot, StockStatus,
@@ -20,7 +21,7 @@ from app.models import (
 from app.services.market import MarketData
 
 AMS = ZoneInfo("Europe/Amsterdam")
-WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+WEEKDAYS = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"]
 MIN_RESTOCKS_FOR_PATTERN = 3
 RESTOCK_WINDOW_DAYS = 120   # older restocks say little about today, and reading them all makes the page slow
 
@@ -147,29 +148,29 @@ def saturation(db: Session, product: Product, now: datetime | None = None, data:
     points = 0
     if weeks_supply is not None:
         if weeks_supply > 8:
-            points += 2; reasons.append(f"{listings_now} listings vs {sales_per_week:g} recorded sales/week: about {weeks_supply:g} weeks of supply")
+            points += 2; reasons.append(f"{listings_now} advertenties tegen {nl(sales_per_week)} verkopen per week: genoeg voor ongeveer {nl(weeks_supply)} weken")
         elif weeks_supply > 4:
-            points += 1; reasons.append(f"About {weeks_supply:g} weeks of supply on the market")
+            points += 1; reasons.append(f"Genoeg aanbod voor ongeveer {nl(weeks_supply)} weken")
         else:
-            reasons.append(f"Only about {weeks_supply:g} weeks of supply: listings sell through quickly")
+            reasons.append(f"Aanbod voor maar ongeveer {nl(weeks_supply)} weken: het verkoopt snel")
     elif listings_now is not None and not recent:
-        points += 1; reasons.append(f"{listings_now} listings but no recorded sales in the last 14 days")
+        points += 1; reasons.append(f"{listings_now} advertenties, maar geen verkopen in 14 dagen")
     if listing_trend is not None:
         if listing_trend >= 30:
-            points += 2; reasons.append(f"Listings up {listing_trend:g}% over the period")
+            points += 2; reasons.append(f"{nl(listing_trend)}% meer advertenties in deze periode")
         elif listing_trend >= 15:
-            points += 1; reasons.append(f"Listings up {listing_trend:g}%")
+            points += 1; reasons.append(f"{nl(listing_trend)}% meer advertenties")
         elif listing_trend <= -15:
-            reasons.append(f"Listings down {abs(listing_trend):g}% (supply is shrinking)")
+            reasons.append(f"{nl(abs(listing_trend))}% minder advertenties: het aanbod krimpt")
     if sales_trend is not None and sales_trend <= -30:
-        points += 1; reasons.append(f"Recorded sales down {abs(sales_trend):g}% vs the two weeks before")
+        points += 1; reasons.append(f"{nl(abs(sales_trend))}% minder verkopen dan de twee weken ervoor")
     if ask_gap is not None and ask_gap >= 25:
-        points += 1; reasons.append(f"Asking prices are {ask_gap:g}% above recent sale prices: sellers are not getting their price")
+        points += 1; reasons.append(f"Vraagprijzen liggen {nl(ask_gap)}% boven echte verkopen: verkopers krijgen hun prijs niet")
 
     has_data = listings_now is not None or bool(sales)
     level = "unknown" if not has_data else "high" if points >= 3 else "medium" if points >= 1 else "low"
     if not has_data:
-        reasons.append("No verified listing counts or completed sales recorded")
+        reasons.append("Nog geen advertenties of verkopen bekend")
     return {"product_id": product.id, "product": product.name, "language": product.language, "level": level,
             "points": points, "reasons": reasons, "listings_now": listings_now, "listing_trend_pct": listing_trend,
             "sales_last_14d": len(recent), "sales_prev_14d": len(earlier), "sales_trend_pct": sales_trend,

@@ -207,7 +207,7 @@ def test_restock_alert_goes_to_every_chat_with_button(db, intertoys, monkeypatch
     assert sorted(m["chat_id"] for m in sent) == ["111", "222"]      # one broken chat does not block the others
     button = sent[0]["reply_markup"]["inline_keyboard"][0][0]
     assert button["url"] == "https://www.intertoys.nl/pokemon-etb" and "Intertoys" in button["text"]
-    assert "max 2 per order" in sent[0]["text"]
+    assert "Maximaal 2 per bestelling" in sent[0]["text"]
     assert "chat not found" in settings.telegram_last_error
     client.close()
 

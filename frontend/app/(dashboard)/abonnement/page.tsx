@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AccountDetails } from "@/components/AccountDetails";
 import { AdministrationDownload } from "@/components/AdministrationDownload";
 import { useAuth } from "@/components/AuthProvider";
 import { Modal } from "@/components/Modal";
-import { Alert, Badge, Button, Card, Input, PageHeader, Table } from "@/components/ui";
-import { api, formatMoney } from "@/lib/api";
+import { Alert, Badge, Button, Card, Input, LoadError, Loading, PageHeader, Table } from "@/components/ui";
+import { api, formatMoney, parseTime } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 
 type Billing = {
@@ -38,7 +39,7 @@ const COMPARE: { label: string; basic: (l: Limits) => string; pro: (l: Limits) =
 const PLAN_NAMES: Record<string, string> = { trial: "Proefperiode", basic: "Basis", pro: "Pro", free: "Gratis" };
 
 function date(iso: string | null) {
-  return iso ? new Intl.DateTimeFormat("nl-NL", { dateStyle: "long" }).format(new Date(iso)) : "—";
+  return iso ? new Intl.DateTimeFormat("nl-NL", { dateStyle: "long" }).format(parseTime(iso)) : "—";
 }
 
 export default function BillingPage() {
@@ -102,8 +103,8 @@ export default function BillingPage() {
     await refresh();
   });
 
-  if (error) return <Alert>{error}</Alert>;
-  if (!data) return <p className="text-sm text-zinc-500">Laden…</p>;
+  if (error && !data) return <LoadError text={error} retry={reload} />;
+  if (!data) return <Loading />;
 
   const cur = currency ?? data.currency;
   const per = period ?? data.interval;
@@ -190,9 +191,10 @@ export default function BillingPage() {
       )}
 
       {data.is_owner && (
-        <Card title="Je gegevens" subtitle="Volgens de privacywet (AVG) kun je je gegevens altijd meenemen of laten wissen.">
+        <Card title="Je gegevens" subtitle="Volgens de privacywet (AVG) kun je je gegevens altijd aanpassen, meenemen of laten wissen.">
           <div className="space-y-4 text-sm">
-            <div className="space-y-2">
+            <AccountDetails onSaved={reload} />
+            <div className="space-y-2 border-t border-zinc-200 pt-4 dark:border-zinc-800">
               <p><b>Je administratie downloaden.</b> Dit kan altijd, ook als je hebt opgezegd.</p>
               <AdministrationDownload />
               <button type="button" disabled={busy} onClick={() => void exportData()} className="text-xs text-zinc-500 hover:underline">

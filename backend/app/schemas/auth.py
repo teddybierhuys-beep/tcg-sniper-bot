@@ -1,3 +1,5 @@
+import hashlib
+
 from pydantic import BaseModel, Field
 
 
@@ -33,6 +35,14 @@ class AuthStatus(BaseModel):
 
 
 EMAIL = r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$"
+
+
+def login_name(email: str) -> str:
+    """The user name of someone who signs up with an e-mail address: the address itself, unless it is
+    longer than a user name can be."""
+    if len(email) <= 64:
+        return email
+    return f"{email.split('@')[0][:50]}-{hashlib.sha256(email.encode('utf-8')).hexdigest()[:6]}"
 
 
 class SignupRequest(BaseModel):

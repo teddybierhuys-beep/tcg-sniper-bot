@@ -6,6 +6,8 @@
   days, up to `referral_bonus_max_days`. It is added to the free period when that person creates
   their business account with the same e-mail address (see apply_rewards, called from sign-up).
 """
+import hashlib
+import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -32,6 +34,26 @@ def by_code(db: Session, code: str | None) -> WaitlistEntry | None:
     if not code:
         return None
     return db.scalar(select(WaitlistEntry).where(WaitlistEntry.code == code.strip().upper()))
+
+
+def link_token(entry: WaitlistEntry, purpose: str) -> str:
+    """Secret for the "confirm" or "remove" link in this person's e-mails. Signed with SECRET_KEY, so
+    nothing extra is stored; the public referral code can't be used for it. Stops working once the
+    entry is gone, also when the address signs up again later."""
+    return f"{entry.id}.{_signature(entry, purpose)}"
+
+
+def _signature(entry: WaitlistEntry, purpose: str) -> str:
+    text = f"waitlist:{purpose}:{entry.id}:{entry.code}:{entry.email}"
+    return hmac.new(get_settings().secret_key.encode("utf-8"), text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def by_token(db: Session, token: str, purpose: str) -> WaitlistEntry | None:
+    entry_id, _, signature = token.partition(".")
+    if not (entry_id.isascii() and entry_id.isdigit() and len(entry_id) < 10 and signature.isascii()):
+        return None
+    entry = db.get(WaitlistEntry, int(entry_id))
+    return entry if entry and hmac.compare_digest(signature, _signature(entry, purpose)) else None
 
 
 def by_email(db: Session, email: str) -> WaitlistEntry | None:
@@ -68,7 +90,7 @@ def status(db: Session, entry: WaitlistEntry) -> dict:
         "code": entry.code, "position": positions(db).get(entry.id), "total": total(db), "referrals": refs,
         "bonus_days": bonus_days(refs), "max_bonus_days": cfg.referral_bonus_max_days,
         "next_bonus_in": (every - refs % every) if every > 0 and bonus_days(refs) < cfg.referral_bonus_max_days else None,
-        "language": entry.language,
+        "language": entry.language, "confirmed": entry.confirmed_at is not None,
     }
 
 
@@ -133,10 +155,11 @@ def overview(db: Session) -> dict:
     return {
         "total": len(entries), "last_7_days": sum(1 for e in entries if aware(e.created_at) >= week_ago),
         "via_referral": sum(1 for e in entries if e.referred_by_id), "converted": sum(1 for e in entries if e.converted_workspace_id),
-        "by_country": by_country, "by_platform": by_platform, "by_sales": by_sales,
+        "confirmed": sum(1 for e in entries if e.confirmed_at), "by_country": by_country, "by_platform": by_platform, "by_sales": by_sales,
         "founder_places_left": founder_places_left(db),
         "entries": [{"id": e.id, "email": e.email, "created_at": aware(e.created_at).isoformat(), "language": e.language,
                      "country": e.country, "platforms": (e.platforms or "").split(",") if e.platforms else [],
                      "monthly_sales": e.monthly_sales, "referrals": refs.get(e.id, 0), "position": pos.get(e.id),
+                     "confirmed": e.confirmed_at is not None,
                      "converted": e.converted_workspace_id is not None} for e in entries[:500]],
     }
