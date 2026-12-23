@@ -53,12 +53,20 @@ export type Shop = {
 };
 
 // GET /api/search: products that fit a description in someone's own words
+/** What the app makes of a pasted link, before following it. */
+export type FollowItem = {
+  url: string; shop: string | null; state: "automatic" | "stopped" | "manual" | "refused" | "unknown"; explanation: string;
+  name: string | null; language: string; followed_as: string | null; can_enable: boolean;
+};
+export type FollowResult = { product_id: number; product: string; shop: string; already: boolean; replaced: boolean; state: FollowItem["state"]; explanation: string };
+
 export type SearchResult = {
   understood: { word: string; found: string }[]; unknown: string[]; missing: string[]; total: number;
   products: {
     id: number; name: string; language: string; variant: string | null; set_name: string | null; category_name: string | null;
     is_demo: boolean; strong: boolean; matched: { word: string; found: string }[];
     shops: { shop: string; url: string | null; status: string | null; price_cents: number | null; seen_at: string | null }[];
+    available: { shop: string; url: string }[];   // pages the app already checks, not followed yet
   }[];
   pages: { id: number; url: string; name: string; shop: string; strong: boolean }[];
 };

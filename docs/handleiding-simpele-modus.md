@@ -8,7 +8,7 @@
    De eigenaar moet de bot-token (TELEGRAM_BOT_TOKEN) op Render hebben ingesteld; je moet de bot eerst zelf een keer "Start" sturen.
 
 ## Elke dag
-- **Product volgen**: plak de link van een Intertoys-productpagina. Zodra het op voorraad of in pre-order komt, krijg je een Telegram-bericht met een knop die direct naar de pagina gaat.
+- **Product volgen** (ook de blauwe knop bovenaan elke pagina): plak een of meer links van productpagina's, of typ de naam. De app vult winkel, naam en taal zelf in. Op Android kun je ook in de webshop op Delen drukken en LootTracker kiezen, als de app op je beginscherm staat. Zodra het op voorraad of in pre-order komt, krijg je een Telegram-bericht met een knop die direct naar de pagina gaat.
 - **Nieuw bij winkels**: nieuwe Pokémon-pagina's die Intertoys in zijn sitemap zet. Druk op **Volgen** om er een voorraadmelding voor te krijgen.
 - **Nieuwe set? Release-modus aan**: 3 dagen lang wordt elke 2 minuten gekeken in plaats van elke 5. Gebeurt ook vanzelf rond de releasedatum van een set in de app.
 - **Inkoop invoeren**: wat je bij een leverancier koopt (aantal, prijs per stuk, verzendkosten, leverancier).
