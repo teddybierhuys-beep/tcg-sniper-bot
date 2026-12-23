@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Compass, HelpCircle, Keyboard, LogOut, Menu, Search, X } from "lucide-react";
+import { Compass, HelpCircle, Keyboard, LogOut, Menu, Plus, Search, X } from "lucide-react";
 import { AlertBell } from "@/components/Alerts";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Modal } from "@/components/Modal";
 import { BackToTop, OfflineNotice, ShortcutList, useShortcuts } from "@/components/ShellExtras";
 import { Feedback } from "@/components/Feedback";
+import { FollowBox } from "@/components/follow/FollowBox";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -16,6 +17,7 @@ import { ContactButton } from "@/components/ContactButton";
 import { Sidebar } from "@/components/Sidebar";
 import { LegalLinks, TermsGate } from "@/components/TermsGate";
 import { OnboardingTour, tourSeen } from "@/components/OnboardingTour";
+import { OPEN_FOLLOW } from "@/lib/follow";
 import { helpHref, preferredLang } from "@/lib/lang";
 import { SecurityNotice } from "@/components/security/SecurityNotice";
 
@@ -28,6 +30,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [tourTarget, setTourTarget] = useState<string | null>(null); // menu item the tour points at
   const [searching, setSearching] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
+  const [following, setFollowing] = useState(false);
   const [helpLink, setHelpLink] = useState("/help");
   const simple = Boolean(status?.simple_mode);
   const admin = Boolean(status?.is_platform_admin);
@@ -68,6 +71,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", onKey);
     return () => { document.body.style.overflow = before; window.removeEventListener("keydown", onKey); };
   }, [mobileOpen]);
+
+  useEffect(() => {
+    const open = () => setFollowing(true);
+    window.addEventListener(OPEN_FOLLOW, open);
+    return () => window.removeEventListener(OPEN_FOLLOW, open);
+  }, []);
 
   const openSearch = useCallback(() => setSearching(true), []);
   const openShortcuts = useCallback(() => setShortcuts(true), []);
@@ -128,6 +137,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <kbd className="hidden rounded border border-zinc-300 px-1 font-sans text-[10px] sm:inline dark:border-zinc-700">Ctrl K</kbd>
             </button>
           )}
+          {canTour && (
+            <button type="button" onClick={() => setFollowing(true)} title="Product volgen" aria-label="Product volgen"
+              className="flex shrink-0 items-center gap-1.5 rounded-md bg-blue-600 p-2 text-sm font-medium text-white hover:bg-blue-500 sm:px-3 sm:py-1.5">
+              <Plus size={16} aria-hidden /> <span className="hidden sm:inline">Product volgen</span>
+            </button>
+          )}
           <div className="flex-1" />
           <span className="min-w-0 truncate text-sm text-zinc-500">
             {status.workspace_name && <span className="hidden font-medium text-zinc-700 sm:inline dark:text-zinc-300">{status.workspace_name} · </span>}
@@ -169,6 +184,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <BackToTop />
       <Feedback />
       {searching && <CommandPalette simple={simple} admin={admin} onClose={() => setSearching(false)} />}
+      {following && <Modal title="Product volgen" askBeforeClose={false} onClose={() => setFollowing(false)}><FollowBox /></Modal>}
       {shortcuts && <Modal title="Sneltoetsen" onClose={() => setShortcuts(false)}><ShortcutList /></Modal>}
       {tourOpen && user && <OnboardingTour user={user} simple={simple} revealed={tourTarget} onTarget={setTourTarget}
         onClose={() => { setTourOpen(false); setTourTarget(null); }} />}

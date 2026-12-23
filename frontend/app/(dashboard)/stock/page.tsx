@@ -6,11 +6,12 @@ import { useSearchParams } from "next/navigation";
 import { alertsChanged } from "@/components/Alerts";
 import { RestockPanel } from "@/components/intel/RestockPanel";
 import { ExportButton, FilterSummary, SearchBox, SortSelect, SortTh } from "@/components/List";
-import { Bell, ExternalLink, Pause, Play, RefreshCw, Settings2, Zap } from "lucide-react";
+import { Bell, ExternalLink, Pause, Play, Plus, RefreshCw, Settings2, Zap } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, FoldCard, Input, LoadError, Loading, PageHeader, Select, Table } from "@/components/ui";
 import { api, formatDateTime, formatMoney, formatPct, parseTime, timeAgo } from "@/lib/api";
 import { useAuth } from "@/components/AuthProvider";
+import { openFollow, useFollowed } from "@/lib/follow";
 import { excelDate, inEuros, matches, useHashScroll, useSaved, useSort } from "@/lib/list";
 import { useApi, useAutoRefresh } from "@/lib/useApi";
 
@@ -121,6 +122,7 @@ function LiveStock() {
   }
 
   useAutoRefresh(reloadAll);
+  useFollowed(reloadAll);
 
   useHashScroll(Boolean(rows && notes && status));
 
@@ -146,7 +148,7 @@ function LiveStock() {
       <PageHeader
         title="Live voorraad"
         description="De laatste voorraad en prijs per product en winkel. De app controleert alleen winkels die dat toestaan; bij de rest zie je wat je zelf hebt vastgelegd."
-        actions={<Button variant="secondary" onClick={reloadAll} className="flex items-center gap-1.5"><RefreshCw size={14} /> Vernieuwen</Button>}
+        actions={<><Button variant="secondary" onClick={reloadAll} className="flex items-center gap-1.5"><RefreshCw size={14} /> Vernieuwen</Button><Button onClick={openFollow} className="flex items-center gap-1.5"><Plus size={15} /> Product volgen</Button></>}
       />
       {status && !status.scheduler_running && <Alert kind="info">Automatisch controleren staat nu uit.{admin && " Kijk naar SCHEDULER_ENABLED in de serverinstellingen."}</Alert>}
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
@@ -173,7 +175,7 @@ function LiveStock() {
         {rows && rows.length > 0 && <FilterSummary shown={visible.length} total={rows.length} one="regel" many="regels" clear={filter || shopFilter || query ? clearFilters : undefined} />}
         {error && <LoadError text={error} retry={reloadRows} />}
       {!rows && !error && <Loading />}
-        {rows && rows.length === 0 && <EmptyState>Je volgt nog niets. Koppel een winkel aan een product bij <Link className="underline" href="/products">Producten</Link>.</EmptyState>}
+        {rows && rows.length === 0 && <EmptyState action={<Button onClick={openFollow}>Product volgen</Button>}>Je volgt nog niets. Plak de link van een product en de app houdt de voorraad in de gaten.</EmptyState>}
         {rows && rows.length > 0 && visible.length === 0 && <EmptyState>Niets gevonden met deze filters. <button className="font-medium underline" onClick={clearFilters}>Filters wissen</button></EmptyState>}
         {visible.length > 0 && (
           <Table>

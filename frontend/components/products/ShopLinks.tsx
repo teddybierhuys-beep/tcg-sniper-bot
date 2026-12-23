@@ -7,6 +7,13 @@ import { api, eurosToCents, formatMoney, timeAgo } from "@/lib/api";
 import type { Product, Shop, Watchlist } from "@/lib/types";
 import { confirmAction } from "@/lib/feedback";
 
+/** The shop a pasted link belongs to, so nobody has to pick it from the list. */
+function shopOf(link: string, shops: Shop[]): Shop | undefined {
+  const name = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+  const page = name(link.trim());
+  return page ? shops.find((s) => { const site = name(s.website); return site && (page === site || page.endsWith(`.${site}`)); }) : undefined;
+}
+
 const METHOD: Record<string, string> = { official_api: "officiële koppeling", product_feed: "productlijst", public_page: "automatisch", manual: "met de hand", unsupported: "niet automatisch" };
 const STOCK_LABEL: Record<string, { text: string; tone: "green" | "red" | "blue" | "gray" }> = {
   in_stock: { text: "Op voorraad", tone: "green" }, out_of_stock: { text: "Uitverkocht", tone: "red" },
@@ -108,13 +115,17 @@ export function ShopLinks({ product, shops, onChange }: { product: Product; shop
         ))}
       </ul>
       <form onSubmit={add} className="space-y-2 rounded-lg border border-dashed border-zinc-300 p-3 dark:border-zinc-700">
-        <div className="text-sm font-medium">Winkel koppelen</div>
-        <div className="grid gap-2 sm:grid-cols-[1fr_2fr_8rem]">
+        <div className="text-sm font-medium">Winkel koppelen: plak de link, de winkel wordt vanzelf gekozen</div>
+        <div className="grid gap-2 sm:grid-cols-[2fr_1fr_8rem]">
+          <Input label="" aria-label="Link naar de productpagina" type="url" placeholder="https://… link van het product" value={url} onChange={(e) => {
+            setUrl(e.target.value);
+            const shop = shopOf(e.target.value, shops);
+            if (shop && !linked.has(shop.id)) setShopId(String(shop.id));
+          }} />
           <Select aria-label="Winkel" value={shopId} onChange={(e) => setShopId(e.target.value)} required>
             <option value="">Kies een winkel…</option>
             {shops.filter((s) => !linked.has(s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </Select>
-          <Input label="" aria-label="Link naar de productpagina" type="url" placeholder="https://… link van het product" value={url} onChange={(e) => setUrl(e.target.value)} />
           <Input label="" aria-label="Max per bestelling" type="number" min={1} placeholder="Max aantal" value={limit} onChange={(e) => setLimit(e.target.value)} />
         </div>
         {error && <Alert>{error}</Alert>}

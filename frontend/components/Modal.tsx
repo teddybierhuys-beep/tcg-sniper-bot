@@ -7,9 +7,9 @@ import { confirmAction } from "@/lib/feedback";
 const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])";
 
 /** A window on top of the page. Keeps the keyboard inside, gives the focus back afterwards, and asks
- *  before throwing away something that was already typed. */
-export function Modal({ title, onClose, children, wide = false }: {
-  title: string; onClose: () => void; children: React.ReactNode; wide?: boolean;
+ *  before throwing away something that was already typed (askBeforeClose). */
+export function Modal({ title, onClose, children, wide = false, askBeforeClose = true }: {
+  title: string; onClose: () => void; children: React.ReactNode; wide?: boolean; askBeforeClose?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const typed = useRef(false);
@@ -59,7 +59,7 @@ export function Modal({ title, onClose, children, wide = false }: {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        onInput={() => { typed.current = true; }}
+        onInput={() => { typed.current = askBeforeClose; }}
         className={`w-full ${wide ? "max-w-3xl" : "max-w-lg"} rounded-xl border border-zinc-200 bg-white shadow-xl outline-none dark:border-zinc-800 dark:bg-zinc-900`}
       >
         <header className="sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-xl border-b border-zinc-200 bg-white px-4 py-3 sm:px-5 dark:border-zinc-800 dark:bg-zinc-900">

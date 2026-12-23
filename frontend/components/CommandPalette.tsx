@@ -38,9 +38,10 @@ export function CommandPalette({ simple, admin, onClose }: { simple: boolean; ad
 
   const items = useMemo<Item[]>(() => {
     const actions: Item[] = [
+      { key: "a0", label: "Product volgen", sub: "Actie", href: "/volgen", icon: Plus, words: "toevoegen nieuw link voorraad scannen melding" },
       { key: "a1", label: "Voorraad toevoegen", sub: "Actie", href: "/inventory?nieuw=1", icon: Plus, words: "inkoop gekocht" },
       ...(simple ? [] : [
-        { key: "a2", label: "Nieuw product", sub: "Actie", href: "/products?nieuw=1", icon: Plus, words: "toevoegen volgen" },
+        { key: "a2", label: "Product zelf invullen", sub: "Actie", href: "/products?nieuw=1", icon: Plus, words: "nieuw toevoegen ean" },
         { key: "a3", label: "Aankoop klaarzetten", sub: "Actie", href: "/purchases?nieuw=1", icon: Plus, words: "kopen bestellen" },
         { key: "a4", label: "Beslissing vastleggen", sub: "Actie", href: "/deals?nieuw=1", icon: Plus, words: "overslaan" },
         { key: "a5", label: "Groothandel toevoegen", sub: "Actie", href: "/wholesale?nieuw=1", icon: Building2, words: "leverancier" },

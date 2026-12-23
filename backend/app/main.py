@@ -11,7 +11,7 @@ from sqlalchemy.exc import DataError, IntegrityError
 
 from app.api import (
     acquisition, admin, auth, billing, demo, health, intel, inventory, market, overview, products, purchases, releases, scanner, settings,
-    sets, shops, simple, team, whatnot, platforms, legal, feedback, waitlist, search,
+    sets, shops, simple, team, whatnot, platforms, legal, feedback, waitlist, search, follow,
 )
 from app.core.config import get_settings, production_problems
 from app.core.form_errors import explain
@@ -91,7 +91,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=500, content={"detail": "Er ging iets mis aan onze kant. Probeer het zo nog eens."})
 
     for module in (health, auth, settings, overview, demo, sets, products, shops, releases, scanner, market,
-                   purchases, acquisition, inventory, intel, team, simple, whatnot, platforms, billing, admin, legal, feedback, waitlist, search):
+                   purchases, acquisition, inventory, intel, team, simple, whatnot, platforms, billing, admin, legal, feedback, waitlist, search, follow):
         app.include_router(module.router)
     return app
 

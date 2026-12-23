@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, ExternalLink, Rocket, ShoppingBag, Sparkles, Store, Zap } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
+import { FollowBox } from "@/components/follow/FollowBox";
 import { ProductFinder } from "@/components/products/ProductFinder";
 import { WhatnotCard } from "@/components/simple/WhatnotCard";
 import { Alert, Badge, Button, Card, Checkbox, DemoBadge, EmptyState, Input, LoadError, Loading, Select, Table, Amount } from "@/components/ui";
 import { api, centsToEuros, eurosToCents, formatMoney, formatPct, parseTime, timeAgo } from "@/lib/api";
 import { useApi, useAutoRefresh } from "@/lib/useApi";
 import { toast } from "@/lib/feedback";
+import { useFollowed } from "@/lib/follow";
 import { SearchBox, SectionLinks } from "@/components/List";
 import { matches, useHashScroll } from "@/lib/list";
 import { alertsChanged } from "@/components/Alerts";
@@ -87,43 +89,11 @@ function IntertoysSetup({ state, onDone }: { state: IntertoysState; onDone: () =
         <Button disabled={busy || !terms} onClick={() => void run(async () => {
           await api("/api/simple/intertoys/setup", { method: "POST", body: JSON.stringify({ terms_checked: true }) });
           onDone();
-          return "Intertoys staat klaar. Voeg hieronder de producten toe die je wilt volgen.";
+          return "Intertoys staat klaar. Voeg nu de producten toe die je wilt volgen.";
         })}>Intertoys aanzetten</Button>
         {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       </div>
     </Card>
-  );
-}
-
-function WatchLink({ onDone, initialUrl = "" }: { onDone: () => void; initialUrl?: string }) {
-  const [url, setUrl] = useState(initialUrl);
-  const [max, setMax] = useState("");
-  const [price, setPrice] = useState("");
-  const { msg, busy, run } = useAction();
-  return (
-    <form className="space-y-3" onSubmit={(e) => {
-      e.preventDefault();
-      void run(async () => {
-        const expected = eurosToCents(price);
-        if (Number.isNaN(expected)) throw new Error("Verkoopprijs klopt niet, bijvoorbeeld 64,99");
-        const r = await api<{ product: string; shop: string; already: boolean }>("/api/simple/watch", {
-          method: "POST",
-          body: JSON.stringify({ url: url.trim(), max_per_order: max ? Number(max) : null, expected_price_cents: expected }),
-        });
-        setUrl(""); setMax(""); setPrice("");
-        onDone();
-        return r.already ? `${r.product} werd al gevolgd.` : `${r.product} wordt nu gevolgd bij ${r.shop}.`;
-      });
-    }}>
-      <Input label="Link naar het product (bijv. van intertoys.nl)" placeholder="https://www.intertoys.nl/..." value={url}
-        onChange={(e) => setUrl(e.target.value)} required />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Input label="Max per klant (als de winkel dat zegt)" type="number" min={1} value={max} onChange={(e) => setMax(e.target.value)} />
-        <Input label="Verwachte Whatnot-prijs (€, mag leeg)" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
-      </div>
-      <Button disabled={busy || !url}>Volgen</Button>
-      {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-    </form>
   );
 }
 
@@ -289,6 +259,7 @@ export default function SimplePage() {
   const release = useAction();
   const [query, setQuery] = useState("");
   useAutoRefresh(reload);
+  useFollowed(reload);
   useHashScroll(Boolean(data));
   useEffect(() => { document.title = "Start · LootTracker"; }, []);
   const it = data?.intertoys;
@@ -317,7 +288,7 @@ export default function SimplePage() {
       {release.msg && <Alert kind={release.msg.kind}>{release.msg.text}</Alert>}
       {releaseOn && <Alert kind="info">Release-modus staat aan tot {releaseUntil?.toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" })}. Gevolgde producten worden extra vaak gecheckt.</Alert>}
 
-      <SectionLinks items={[["voorraad", "Mijn voorraad"], ["inkoop", "Inkoop invoeren"], ["volgen", "Product volgen"], ["rekenaar", "Rekenaar"], ["whatnot", "Whatnot"], ["meldingen", "Meldingen"]]} />
+      <SectionLinks items={[["volgen", "Product volgen"], ["voorraad", "Mijn voorraad"], ["inkoop", "Inkoop invoeren"], ["rekenaar", "Rekenaar"], ["whatnot", "Whatnot"], ["meldingen", "Meldingen"]]} />
 
       {!data.telegram.my_chat_id && (
         <Alert kind="info">
@@ -326,6 +297,12 @@ export default function SimplePage() {
       )}
 
       {it && !it.ready && status?.is_platform_admin && <IntertoysSetup state={it} onDone={() => void reload()} />}
+
+      <Card id="volgen" title="Product volgen" subtitle="Je krijgt een melding zodra het op voorraad komt."
+        action={<Bell size={18} className="text-zinc-400" aria-hidden />}>
+        <FollowBox />
+        {it?.ready && <p className="mt-3 text-xs text-zinc-500">Intertoys: {it.watched} {it.watched === 1 ? "product" : "producten"} gevolgd.{it.last_error && ` Laatste probleem: ${it.last_error}`}</p>}
+      </Card>
 
       <Card title="Nu op voorraad" subtitle="Snel zijn: tik op de knop en koop zelf. Houd je aan het maximum per klant van de winkel."
         action={<Zap size={18} className="text-green-600" aria-hidden />}>
@@ -354,12 +331,6 @@ export default function SimplePage() {
       </Card>
 
       <ProductFinder renderPage={(p) => <NewPage key={p.id} page={p} onDone={() => void reload()} />} />
-
-      <Card id="volgen" title="Product volgen" subtitle="Plak de link van een productpagina. Je krijgt een melding zodra het op voorraad komt."
-        action={<Bell size={18} className="text-zinc-400" aria-hidden />}>
-        <WatchLink onDone={() => void reload()} />
-        {it?.ready && <p className="mt-3 text-xs text-zinc-500">Intertoys: {it.watched} {it.watched === 1 ? "product" : "producten"} gevolgd.{it.last_error && ` Laatste probleem: ${it.last_error}`}</p>}
-      </Card>
 
       {data.new_pages.length > 0 && (
         <Card title="Nieuw bij winkels" subtitle="Deze Pokémon-pagina's zijn net verschenen. Volg ze om een voorraadmelding te krijgen."

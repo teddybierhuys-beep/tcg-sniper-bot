@@ -9,7 +9,7 @@ seen before. The very first read only records what exists (no flood of alerts).
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -39,8 +39,11 @@ def is_tcg_page(url: str) -> bool:
 
 
 def page_name(url: str) -> str:
-    slug = urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]
-    slug = re.sub(r"\.html?$", "", slug)
+    """A readable name from the last part of the link that has words in it: some shops put an article
+    number behind the name (/p/pokemon-booster-box/9300000123/)."""
+    parts = [re.sub(r"\.html?$", "", p) for p in unquote(urlsplit(url).path).split("/") if p]
+    slug = next((p for p in reversed(parts) if re.search(r"[^\W\d_]{3,}", p)), parts[-1] if parts else "")
+    slug = re.sub(r"(?<=\w)[-_]\d{6,}$|^\d{6,}[-_](?=\w)", "", slug)   # article number stuck to the name
     special = {"pokemon": "Pokémon", "tcg": "TCG", "etb": "ETB", "ex": "ex", "v": "V", "vmax": "VMAX", "vstar": "VSTAR"}
     words = [w for w in slug.replace("_", "-").split("-") if w]
     return " ".join(special.get(w.lower(), w if w.isdigit() else w.capitalize()) for w in words)[:200]

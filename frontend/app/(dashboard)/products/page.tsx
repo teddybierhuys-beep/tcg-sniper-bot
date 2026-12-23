@@ -14,6 +14,7 @@ import { LANGUAGES, type Category, type PokemonSet, type Product, type Shop } fr
 import { useAuth } from "@/components/AuthProvider";
 import { useApi, useSettled } from "@/lib/useApi";
 import { confirmAction, toast } from "@/lib/feedback";
+import { openFollow, useFollowed } from "@/lib/follow";
 import { excelDate, inEuros, useSaved, useSort } from "@/lib/list";
 
 type Tab = "details" | "shops" | "identifiers";
@@ -77,6 +78,7 @@ function Products() {
   }, [search, setFilter, catFilter, langFilter, monFilter]);
 
   const { data: products, error, reload } = useApi<Product[]>(query);
+  useFollowed(reload);
   const { data: sets } = useApi<PokemonSet[]>("/api/sets");
   const { data: categories, reload: reloadCats } = useApi<Category[]>("/api/categories");
   const { data: shops } = useApi<Shop[]>("/api/shops");
@@ -121,7 +123,8 @@ function Products() {
         description="De producten die voor jou belangrijk zijn. Elke taal en variant is een apart product. Met de EAN (barcode) herkent de app een product het zekerst."
         actions={<>
           {admin && <Button variant="secondary" onClick={() => setShowTypes(true)} className="flex items-center gap-1.5"><Settings2 size={15} /> Producttypes</Button>}
-          <Button onClick={() => { setOpenId("new"); setTab("details"); }} className="flex items-center gap-1.5" disabled={!ready}><Plus size={15} /> Nieuw product</Button>
+          <Button variant="secondary" onClick={() => { setOpenId("new"); setTab("details"); }} disabled={!ready}>Zelf invullen</Button>
+          <Button onClick={openFollow} className="flex items-center gap-1.5"><Plus size={15} /> Product volgen</Button>
         </>}
       />
 
@@ -163,8 +166,8 @@ function Products() {
           ["Winkels", (p) => p.watchlists.map((w) => w.shop_name).join(", ")], ["Notities", (p) => p.notes]]} />
         </div>
       )}
-      {products && products.length === 0 && <EmptyState action={ready && <Button onClick={() => { setOpenId("new"); setTab("details"); }}>Nieuw product</Button>}>
-        Geen producten gevonden. {search ? "Probeer andere woorden, zoals de set, de Pokémon of het soort doos, of klik op" : "Klik op"} “Nieuw product” om er een toe te voegen.
+      {products && products.length === 0 && <EmptyState action={<Button onClick={openFollow}>Product volgen</Button>}>
+        Geen producten gevonden. {search ? "Probeer andere woorden, zoals de set, de Pokémon of het soort doos, of klik op" : "Klik op"} “Product volgen” om er een toe te voegen.
       </EmptyState>}
       {products && products.length > 0 && (
         <Table>

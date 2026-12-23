@@ -23,9 +23,8 @@ from app.models import (
     ConnectionStatus, DiscoveredPage, MonitoringMethod, Notification, Product, ProductWatchlist, PurchaseHistory,
     SaleRecord, Shop, StockSnapshot, StockStatus, User,
 )
-from app.scanners.http import same_site
 from app.scanners.runner import release_boost_active, scanner_state
-from app.services import plans, telegram, whatnot, whatnot_sync
+from app.services import following, plans, telegram, whatnot, whatnot_sync
 from app.services.bootstrap import get_or_create_settings
 from app.services.discovery import page_name
 from app.services.inventory import InventoryError, sold_quantity, unit_cost, validate_sale_quantity
@@ -242,12 +241,7 @@ def setup_intertoys(body: IntertoysSetupIn, db: Session = Depends(get_db)):
     shop.monitoring_method = MonitoringMethod.public_page
     shop.scan_interval_minutes = get_settings().scanner_min_interval_minutes
     if body.terms_checked:
-        shop.terms_checked_at = datetime.now(timezone.utc)
-        shop.automation_permitted = True
-        if shop.connection_status in (ConnectionStatus.error, ConnectionStatus.paused):
-            shop.connection_status = ConnectionStatus.unverified
-            shop.consecutive_failures = 0
-        shop.next_scan_at = None
+        following.allow_automatic(shop)
     db.commit()
     return _intertoys_state(db)
 
@@ -270,9 +264,10 @@ def release_mode(body: ReleaseModeIn, db: Session = Depends(get_db), user: User 
 
 
 class WatchIn(BaseModel):
-    url: str = Field(min_length=10, max_length=500, pattern=r"^https://")
+    url: str = Field(min_length=10, max_length=2000)
+    product_id: int | None = None   # follow this product; otherwise it is found or made by name
     name: str | None = Field(default=None, min_length=2, max_length=200)
-    language: str = Field(default="EN", pattern=r"^[A-Z]{2,3}$")
+    language: str | None = Field(default=None, pattern=r"^[A-Z]{2,3}$")
     max_per_order: int | None = Field(default=None, ge=1, le=1000)
     expected_price_cents: int | None = Field(default=None, ge=0, le=10_000_000)
 
@@ -280,32 +275,55 @@ class WatchIn(BaseModel):
 @router.post("/watch", status_code=201)
 def watch_page(body: WatchIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Watch a product page (pasted link or a newly discovered page): its shop is found from the link."""
-    shop = next((s for s in db.scalars(select(Shop).where(Shop.is_demo.is_(False))).all()
-                 if same_site(body.url, s.website)), None)
+    url = following.clean_link(body.url)
+    if url is None or len(url) > following.MAX_URL:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Dit is geen geldige link van een productpagina.")
+    shop = following.shop_for(db, url)
     if shop is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             "Deze winkel staat nog niet in de app. Kijk bij Winkels welke er wel in staan.")
-    existing = db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_url == body.url))
-    if existing is None or not existing.is_active:
+    state, explanation = following.shop_state(shop)
+
+    def result(product: Product, already: bool = False, replaced: bool = False) -> dict:
+        return {"product_id": product.id, "product": product.name, "shop": shop.name, "already": already,
+                "replaced": replaced, "state": state, "explanation": explanation}
+
+    def check_room() -> None:
         active = db.scalar(select(func.count(ProductWatchlist.id)).where(ProductWatchlist.is_active)) or 0
         plans.check_room(user.workspace, "watches", active)
+
+    known = select(ProductWatchlist).where(ProductWatchlist.product_url.in_({url, body.url}))
+    if body.product_id:
+        known = known.where(ProductWatchlist.product_id == body.product_id)
+    existing = db.scalar(known.order_by(ProductWatchlist.is_active.desc()).limit(1))
     if existing:
+        if not existing.is_active:
+            check_room()
         product = db.get(Product, existing.product_id)
         product.is_monitored = existing.is_active = True
         db.commit()
-        return {"product_id": product.id, "product": product.name, "shop": shop.name, "already": True}
-    product = _product_by_name(db, body.name or page_name(body.url), body.language)
+        return result(product, already=True)
+    if body.product_id:
+        product = get_or_404(db, Product, body.product_id, "Product")
+    else:
+        name = body.name or following.product_name(url)
+        if not name:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Typ de naam van het product, die staat niet in de link.")
+        product = _product_by_name(db, name, body.language or following.card_language(name))
+    watch = db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_id == product.id,
+                                                     ProductWatchlist.shop_id == shop.id))
+    if watch is None or not watch.is_active:
+        check_room()
     product.is_monitored = True
     if body.expected_price_cents is not None:
         product.expected_resale_cents = body.expected_price_cents
-    watch = db.scalar(select(ProductWatchlist).where(ProductWatchlist.product_id == product.id,
-                                                     ProductWatchlist.shop_id == shop.id))
+    replaced = bool(watch and watch.is_active and watch.product_url)
     if watch is None:
         watch = ProductWatchlist(product_id=product.id, shop_id=shop.id)
         db.add(watch)
-    watch.product_url, watch.is_active, watch.last_checked_at = body.url, True, None
+    watch.product_url, watch.is_active, watch.last_checked_at = url, True, None
     if body.max_per_order:
         watch.max_per_order = body.max_per_order
     shop.next_scan_at = None  # check it at the next tick
     db.commit()
-    return {"product_id": product.id, "product": product.name, "shop": shop.name, "already": False}
+    return result(product, replaced=replaced)
