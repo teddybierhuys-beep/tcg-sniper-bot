@@ -1,5 +1,6 @@
 """Protection found missing in the full scan of December 2026: each test is an attack or a mistake that
 used to work."""
+import json
 import statistics
 import time
 from datetime import datetime, timedelta, timezone
@@ -17,7 +18,7 @@ from app.database.tenancy import scoped, set_workspace
 from app.main import app
 from app.models import (
     MonitoringMethod, Notification, Product, ProductPlan, ProductWatchlist, ScannerLog, Shop, StockSnapshot, StockStatus,
-    Workspace,
+    User, Workspace,
 )
 from app.scanners.http import PoliteClient, is_public, same_site
 from app.scanners.runner import scan_shop
@@ -158,6 +159,84 @@ def test_page_linked_by_customers_only_counts_for_them(db, shop):
     http.close()
 
 
+def _shop_with_followers(db, shop, links: dict[int, int]) -> FakeShop:
+    """`links`: how many pages each business follows. All pages work."""
+    set_workspace(db, None)
+    fake = FakeShop()
+    for wid, count in links.items():
+        if db.get(Workspace, wid) is None:
+            db.add(Workspace(id=wid, name=f"B{wid}", plan="max"))
+            db.flush()
+        for i in range(count):
+            p = Product(name=f"P{wid}-{i}", language="EN", is_monitored=True)
+            db.add(p); db.flush()
+            db.add(ProductWatchlist(workspace_id=wid, product_id=p.id, shop_id=shop.id,
+                                    product_url=f"https://fake.example/{wid}/{i}"))
+            fake.pages[f"/{wid}/{i}"] = (200, page("OutOfStock", "54.99"))
+    db.commit()
+    return fake
+
+
+def test_one_big_customer_does_not_slow_down_the_others(db, shop):
+    """Two sellers at one shop, 10 seconds per page: the small one keeps getting quick checks."""
+    fake = _shop_with_followers(db, shop, {2: 150, 3: 10})
+    clock = [datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)]
+    waited = [0.0]
+
+    def sleep(seconds):
+        waited[0] += seconds
+        clock[0] += timedelta(seconds=seconds)
+    http = PoliteClient(transport=httpx.MockTransport(fake.handler), sleep=sleep, clock=lambda: waited[0])
+    shop.scan_interval_minutes = 5
+    reads = []
+    for _ in range(8):
+        before = len(fake.requests)
+        s = scan_shop(db, shop, http, now_fn=lambda: clock[0], due_only=True)
+        assert s.checked <= 30
+        reads.append([r for r in fake.requests[before:] if r != "/robots.txt"])
+        assert shop.next_scan_at.replace(tzinfo=timezone.utc) <= clock[0]   # still work to do: no pause
+    # The small one is complete in its first turn, and after that every page again within two turns (10 minutes).
+    assert all({f"/3/{i}" for i in range(10)} <= {r for turn in pair for r in turn} for pair in zip(reads, reads[1:]))
+    big = [r for turn in reads for r in turn if r.startswith("/2/")]
+    assert len(set(big[:150])) == 150    # the big one uses what is left and also gets round
+    minutes = (clock[0] - datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)).total_seconds() / 60
+    assert sum(map(len, reads)) / minutes <= 6.1   # never more than 6 pages per minute
+    http.close()
+
+
+def test_with_many_businesses_everyone_gets_a_turn(db, shop, monkeypatch):
+    monkeypatch.setattr(get_settings(), "scanner_pages_per_turn", 4)
+    fake = _shop_with_followers(db, shop, {wid: 5 for wid in range(2, 12)})
+    http = PoliteClient(transport=httpx.MockTransport(fake.handler), sleep=lambda s: None)
+    for _ in range(3):
+        scan_shop(db, shop, http, due_only=True)
+    assert {r.split("/")[1] for r in fake.requests if r != "/robots.txt"} == {str(w) for w in range(2, 12)}
+    http.close()
+
+
+def test_recently_checked_pages_wait_and_new_ones_do_not(db, shop):
+    fake = _shop_with_followers(db, shop, {1: 2, 2: 1})
+    http = PoliteClient(transport=httpx.MockTransport(fake.handler), sleep=lambda s: None)
+    assert scan_shop(db, shop, http, due_only=True).checked == 3
+    assert scan_shop(db, shop, http, due_only=True).checked == 0
+    # One customer adds a wrong link: a page of the app owner is read along, so the shop stays "working".
+    p = Product(name="Fout", language="EN", is_monitored=True)
+    db.add(p); db.flush()
+    db.add(ProductWatchlist(workspace_id=2, product_id=p.id, shop_id=shop.id, product_url="https://fake.example/fout"))
+    db.commit()
+    s = scan_shop(db, shop, http, due_only=True)
+    assert (s.succeeded, s.failed) == (1, 1) and shop.consecutive_failures == 0
+    http.close()
+
+
+def test_pages_of_a_business_without_access_are_not_read(db, shop, monkeypatch):
+    monkeypatch.setattr(get_settings(), "mollie_api_key", "test_x")
+    fake = _shop_with_followers(db, shop, {1: 1, 2: 3})   # business 2 never paid
+    http = PoliteClient(transport=httpx.MockTransport(fake.handler), sleep=lambda s: None)
+    assert scan_shop(db, shop, http).checked == 1
+    http.close()
+
+
 # ---------- logging in ----------
 
 def test_long_passwords_work_and_count_completely():
@@ -256,6 +335,92 @@ def test_late_messages_do_not_revive_a_cancelled_subscription(db, payer):
         billing.handle_payment(db, pid, m)
         assert payer.status == "cancelled"
     assert sum(c[0] == "POST" for c in calls) == 1
+
+
+# ---------- switching plans ----------
+
+@pytest.fixture
+def subscriber(db, payer, monkeypatch):
+    """Halfway through a paid month of Plus."""
+    monkeypatch.setattr(get_settings(), "mollie_api_key", "test_x")
+    now = datetime.now(timezone.utc)
+    payer.plan, payer.status, payer.billing_subscription_id = "pro", "active", "sub_1"
+    end = now + timedelta(days=15)
+    payer.paid_until, payer.billing_started_at = end + billing.GRACE, now - timedelta(days=15)
+    db.commit()
+    return payer
+
+
+def _mollie_switch(payments: dict, sent: list) -> httpx.Client:
+    def handler(req):
+        if req.method == "GET":
+            return httpx.Response(200, json=payments[req.url.path.rsplit("/", 1)[1]])
+        sent.append((req.method, json.loads(req.content)))
+        return httpx.Response(200, json={"id": "x", "_links": {"checkout": {"href": "https://pay.example/1"}}})
+    return httpx.Client(base_url="https://api.mollie.test/v2", transport=httpx.MockTransport(handler))
+
+
+def test_upgrade_costs_the_difference_and_starts_after_paying(db, subscriber):
+    paid_until, sent = subscriber.paid_until, []
+    payment = {"id": "tr_1", "status": "open", "metadata": {"workspace_id": 3, "plan": "max", "kind": "upgrade"}}
+    m = _mollie_switch({"tr_1": payment}, sent)
+    assert billing.switch_plan(db, subscriber, "max", m) == "https://pay.example/1"
+    method, body = sent.pop()
+    assert method == "POST" and body["metadata"] == payment["metadata"]
+    assert 9 <= float(body["amount"]["value"]) <= 11        # half a month of the EUR 20 difference
+    billing.handle_payment(db, "tr_1", m)                     # not paid yet
+    assert subscriber.plan == "pro" and not sent
+    payment |= {"status": "paid", "paidAt": datetime.now(timezone.utc).isoformat()}
+    billing.handle_payment(db, "tr_1", m)
+    assert subscriber.plan == "max" and subscriber.paid_until == paid_until   # same payment day
+    assert [(x, b["amount"]["value"], b["metadata"]["plan"]) for x, b in sent] == [("PATCH", "50.00", "max")]
+    subscriber.plan = "basic"                                 # went down later; an old payment is reported again
+    billing.handle_payment(db, "tr_1", m)
+    assert subscriber.plan == "basic" and len(sent) == 1
+
+
+def test_downgrade_starts_with_the_next_payment(db, subscriber, shop):
+    db.add_all(products := [Product(name=f"Box {i}", language="EN") for i in range(30)])
+    db.flush()
+    db.add_all([ProductWatchlist(workspace_id=3, product_id=p.id, shop_id=shop.id) for p in products])
+    db.commit()
+    active = db.query(ProductWatchlist).filter(ProductWatchlist.is_active)
+    sent, soon = [], (datetime.now(timezone.utc) + timedelta(days=15)).isoformat()
+    m = _mollie_switch({pid: {"id": pid, "status": "paid", "sequenceType": "recurring", "paidAt": soon,
+                              "metadata": {"workspace_id": 3, "plan": plan}}
+                        for pid, plan in (("tr_old", "pro"), ("tr_new", "basic"))}, sent)
+    assert billing.switch_plan(db, subscriber, "basic", m) is None
+    assert (subscriber.plan, subscriber.next_plan) == ("pro", "basic") and sent[-1][1]["amount"]["value"] == "15.00"
+    billing.switch_plan(db, subscriber, "pro", m)             # changed their mind
+    assert subscriber.next_plan is None and sent[-1][1]["amount"]["value"] == "30.00"
+    billing.switch_plan(db, subscriber, "basic", m)
+    billing.handle_payment(db, "tr_old", m)                   # a payment for Plus that arrives late
+    assert subscriber.plan == "pro" and active.count() == 30
+    billing.handle_payment(db, "tr_new", m)
+    assert (subscriber.plan, subscriber.next_plan) == ("basic", None)
+    assert active.count() == 25 and db.query(ProductWatchlist).count() == 30   # switched off, not deleted
+
+
+def test_switching_is_refused_with_too_many_logins_or_a_failed_payment(db, subscriber):
+    db.add_all([User(workspace_id=3, username=f"u{i}", password_hash="x") for i in range(2)])
+    db.commit()
+    with pytest.raises(billing.BillingError, match="Verwijder eerst"):
+        billing.switch_plan(db, subscriber, "basic")
+    subscriber.status = "past_due"
+    with pytest.raises(billing.BillingError, match="Overstappen kan nu niet"):
+        billing.switch_plan(db, subscriber, "max")
+
+
+def test_only_the_owner_of_a_paying_account_switches(client, owner, two_shops, monkeypatch):  # noqa: F811
+    a, _ = two_shops
+    assert a.post("/api/billing/switch", json={"plan": "max"}).status_code == 409   # billing is off
+    monkeypatch.setattr(get_settings(), "mollie_api_key", "test_x")
+    assert a.post("/api/billing/switch", json={"plan": "max"}).status_code == 409   # still on trial
+    assert a.get("/api/billing").json()["upgrade_cents"] is None
+    a.post("/api/team/users", json={"username": "hulp", "password": PASSWORD})
+    helper = TestClient(app)
+    assert helper.post("/api/auth/login", json={"username": "hulp", "password": PASSWORD}).status_code == 200
+    assert helper.post("/api/billing/switch", json={"plan": "max"}).status_code == 403
 
 
 def test_webhook_only_accepts_payment_numbers(client, monkeypatch):

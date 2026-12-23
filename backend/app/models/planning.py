@@ -21,6 +21,7 @@ class ProductWatchlist(TenantScoped, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     max_per_order: Mapped[int | None] = mapped_column(Integer)  # shop's own purchase limit for this product
     notes: Mapped[str | None] = mapped_column(Text)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # by the scanner
 
     product = relationship("Product", back_populates="watchlists")
     shop = relationship("Shop")

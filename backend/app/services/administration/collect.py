@@ -54,7 +54,7 @@ WORDS = {
     "feedback": {"idea": "Idee", "problem": "Probleem", "question": "Vraag", "other": "Anders"},
     "feedback_status": {"new": "Nieuw", "planned": "Gepland", "done": "Afgehandeld"},
     "basis": {"market": "Verkoopprijzen laatste 30 dagen", "estimate": "Eigen schatting", "unknown": "Onbekend"},
-    "account_plan": {"trial": "Proefperiode", "basic": "Basis", "pro": "Pro", "free": "Gratis"},
+    "account_plan": {"trial": "Proefperiode", "basic": "Basis", "pro": "Plus", "max": "Max", "free": "Gratis"},
     "account_status": {"active": "Actief", "past_due": "Betaling mislukt", "cancelled": "Opgezegd"},
 }
 
@@ -435,7 +435,8 @@ def _settings(ws: Workspace, s, connections, local, username) -> list[list]:
 
     out = [
         ["Bedrijf", ws.name], ["Account gemaakt op", local(ws.created_at)],
-        ["Abonnement", word("account_plan", ws.plan)], ["Status van het account", word("account_status", ws.status)],
+        ["Abonnement", word("account_plan", ws.plan)],
+        ["Volgend abonnement", word("account_plan", ws.next_plan) if ws.next_plan else None], ["Status van het account", word("account_status", ws.status)],
         ["Proefperiode tot", local(ws.trial_ends_at)], ["Betaald tot", local(ws.paid_until)],
         ["Founder", ws.founder], ["Korting op het abonnement", Percent(ws.discount_pct)],
         ["Valuta van het abonnement", ws.currency],

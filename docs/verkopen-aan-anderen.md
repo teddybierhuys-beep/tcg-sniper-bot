@@ -28,14 +28,33 @@ moeten per bedrijf worden voordat veel klanten de Product Manager gebruiken.
 | `TRIAL_DAYS` | Lengte van de gratis proefperiode | 14 |
 | `LAUNCH_OFFER_COUNT`, `LAUNCH_OFFER_DAYS` | Lanceringsactie: de eerste N bedrijven krijgen zoveel dagen gratis | 100, 90 |
 | `MOLLIE_API_KEY` | Zet abonnementen aan (Mollie). Zonder sleutel is alles gratis | leeg |
-| `PRICE_BASIC_CENTS`, `PRICE_PRO_CENTS` | Prijzen per maand in centen | 1500, 3000 |
-| `AI_LIMIT_TRIAL`, `AI_LIMIT_BASIC`, `AI_LIMIT_PRO` | AI-vragen per maand (-1 = onbeperkt) | 10, 0, 100 |
+| `PRICE_BASIC_CENTS`, `PRICE_PRO_CENTS`, `PRICE_MAX_CENTS` | Prijzen per maand in eurocenten van Basis, Plus en Max. Voor pond en dollar: `PRICE_MAX_GBP_CENTS`, `PRICE_MAX_USD_CENTS` enzovoort | 1500, 3000, 5000 |
+| `AI_LIMIT_TRIAL`, `AI_LIMIT_BASIC`, `AI_LIMIT_PRO`, `AI_LIMIT_MAX` | AI-vragen per maand (-1 = onbeperkt) | 10, 0, 100, 100 |
 | `RESEND_API_KEY`, `MAIL_FROM` | E-mails voor "wachtwoord vergeten" | leeg |
 | `SUPPORT_EMAIL` | Contactadres dat klanten zien: achter de knop Contact rechtsboven en in de voorwaarden. Leeg = geen knop | leeg |
 | `LEGAL_NAME`, `LEGAL_KVK`, `LEGAL_ADDRESS`, `LEGAL_CITY` | Jouw bedrijfsgegevens in de voorwaarden (naam, KvK-nummer, adres, plaats van de rechtbank) | leeg |
 
 Mollie stuurt betaalberichten naar `<jouw adres>/api/billing/webhook`; dat gaat vanzelf goed zolang
 de app via https bereikbaar is.
+
+## Pakketten
+
+Basis volgt 25 winkellinks, Plus 250 en Max onbeperkt. Eén winkellink is één product bij één winkel;
+alleen links die aanstaan tellen mee. Plus heet in de code en in de instellingen `pro`. De aantallen
+staan in `backend/app/services/plans.py`.
+
+**Snelheid.** De app wacht 10 seconden tussen twee pagina's van dezelfde winkel: hooguit 6 pagina's per
+minuut per winkel, voor alle klanten samen. Een pagina die meerdere klanten volgen telt één keer.
+Klanten zijn om de beurt: elk krijgt één pagina, de langst niet bekeken eerst. Wie heel veel volgt,
+gebruikt dus alleen de tijd die anderen overlaten (1000 pagina's bij één winkel duren bijna 3 uur of
+langer). Na 30 pagina's (`SCANNER_PAGES_PER_TURN`) is de volgende winkel aan de beurt. Links van
+klanten zonder lopende proef of abonnement worden niet bekeken.
+
+**Overstappen.** Een betalende klant stapt zelf over op /abonnement. Een groter pakket gaat meteen in,
+na betaling van het prijsverschil voor de rest van de periode. Een kleiner pakket gaat in bij de
+volgende betaling. De betaaldag verandert niet. Zijn er dan te veel links, dan blijven de oudste
+aanstaan en gaat de rest uit (niets wordt verwijderd). Extra logins moet de klant eerst zelf
+verwijderen. Wisselen tussen maand en jaar of van valuta kan alleen door op te zeggen en opnieuw te kiezen.
 
 ## Juridische teksten
 

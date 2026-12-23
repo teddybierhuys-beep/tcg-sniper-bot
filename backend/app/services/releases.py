@@ -3,11 +3,12 @@ import logging
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database.tenancy import current_workspace, is_platform, scoped
-from app.models import PokemonSet, Product, ProductWatchlist, ReleaseSchedule, ScheduleStatus
+from app.models import PokemonSet, Product, ProductWatchlist, ReleaseSchedule, ScheduleStatus, Workspace
+from app.services.plans import limits
 
 log = logging.getLogger(__name__)
 
@@ -26,13 +27,27 @@ def ensure_schedule(db: Session, pset: PokemonSet) -> ReleaseSchedule:
     return pset.schedule
 
 
+def _that_fit(db: Session, watches: list[ProductWatchlist]) -> list[ProductWatchlist]:
+    """The switched-off links that may be switched on within the business's plan."""
+    ws = db.get(Workspace, current_workspace(db)) if current_workspace(db) else None
+    limit = limits(ws)["watches"] if ws else None
+    if limit is None:
+        return watches
+    active = db.scalar(select(func.count(ProductWatchlist.id)).where(ProductWatchlist.is_active)) or 0
+    return watches[:max(limit - active, 0)]
+
+
 def _set_monitoring(db: Session, set_id: int, on: bool) -> int:
     """Switch monitoring for the products selected for this release (monitor_on_release): this
     business's watch lists, and the shared product's "monitored" flag (switched off only when no
     business still watches it)."""
     products = db.scalars(select(Product).where(Product.set_id == set_id, Product.monitor_on_release)).all()
     ids = [p.id for p in products]
-    for w in db.scalars(select(ProductWatchlist).where(ProductWatchlist.product_id.in_(ids))).all():
+    watches = db.scalars(select(ProductWatchlist).where(ProductWatchlist.product_id.in_(ids))
+                         .order_by(ProductWatchlist.id)).all()
+    if on:
+        watches = _that_fit(db, [w for w in watches if not w.is_active])
+    for w in watches:
         w.is_active = on
     db.flush()
     with scoped(db, None):

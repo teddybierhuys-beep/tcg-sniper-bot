@@ -34,7 +34,7 @@ def _owner(user: User = Depends(get_current_user)) -> User:
 
 
 class CheckoutIn(BaseModel):
-    plan: str = Field(pattern=r"^(basic|pro)$")
+    plan: str = Field(pattern=r"^(basic|pro|max)$")
     currency: str = Field(default="EUR", pattern=r"^(EUR|GBP|USD)$")
     interval: str = Field(default="month", pattern=r"^(month|year)$")
 
@@ -56,6 +56,12 @@ def checkout(request: Request, body: CheckoutIn, user: User = Depends(_owner), d
         raise HTTPException(status.HTTP_409_CONFLICT, "Dit account hoeft niet te betalen.")
     if terms.must_accept(db, user):
         raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Ga eerst akkoord met de gebruiksvoorwaarden.")
+    if billing.can_switch(user.workspace):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Je hebt al een abonnement. Je kunt overstappen naar een ander pakket.")
+    try:
+        billing.check_logins_fit(db, user.workspace, body.plan)
+    except billing.BillingError as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
     try:
         url = billing.start_checkout(user.workspace, body.plan, user.email, currency=body.currency,
                                      interval=body.interval)
@@ -63,6 +69,28 @@ def checkout(request: Request, body: CheckoutIn, user: User = Depends(_owner), d
         db.rollback()
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e)) from e
     db.commit()
+    return {"checkout_url": url}
+
+
+class SwitchIn(BaseModel):
+    plan: str = Field(pattern=r"^(basic|pro|max)$")
+
+
+@router.post("/billing/switch")
+@limiter.limit("5/minute")
+def switch(request: Request, body: SwitchIn, user: User = Depends(_owner), db: Session = Depends(get_db)):
+    """Move a running subscription to another plan. checkout_url: pay the difference there first."""
+    if not billing.billing_enabled():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Betalen staat nog niet aan.")
+    if terms.must_accept(db, user):
+        raise HTTPException(status.HTTP_428_PRECONDITION_REQUIRED, "Ga eerst akkoord met de gebruiksvoorwaarden.")
+    # Locked, so that a payment reported by Mollie at the same moment waits its turn.
+    ws = db.get(Workspace, user.workspace_id, with_for_update=True, populate_existing=True)
+    try:
+        url = billing.switch_plan(db, ws, body.plan)
+    except billing.BillingError as e:
+        db.rollback()
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY if e.status else status.HTTP_409_CONFLICT, str(e)) from e
     return {"checkout_url": url}
 
 

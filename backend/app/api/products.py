@@ -332,6 +332,8 @@ def update_watchlist(watch_id: int, body: WatchlistIn, db: Session = Depends(get
         _follow(user, w.product)
     data = body.model_dump(exclude={"shop_id"})
     data["product_url"] = str(body.product_url) if body.product_url else None
+    if data["product_url"] != w.product_url:
+        w.last_checked_at = None   # another page: check it at the first opportunity
     for k, v in data.items():
         setattr(w, k, v)
     db.commit()

@@ -55,7 +55,7 @@ def workspaces(db: Session = Depends(get_db)):
 
 
 class WorkspaceUpdate(BaseModel):
-    plan: str | None = Field(default=None, pattern=r"^(trial|basic|pro|free)$")
+    plan: str | None = Field(default=None, pattern=r"^(trial|basic|pro|max|free)$")
     extend_trial_days: int | None = Field(default=None, ge=1, le=365)
 
 
@@ -73,7 +73,7 @@ def update_workspace(workspace_id: int, body: WorkspaceUpdate, db: Session = Dep
         now = datetime.now(timezone.utc)
         start = ws.trial_ends_at if ws.trial_ends_at and billing._aware(ws.trial_ends_at) > now else now
         ws.trial_ends_at = billing._aware(start) + timedelta(days=body.extend_trial_days)
-        ws.plan = "trial" if ws.plan not in ("basic", "pro", "free") else ws.plan
+        ws.plan = "trial" if ws.plan not in ("basic", "pro", "max", "free") else ws.plan
     db.commit()
     return {"ok": True}
 

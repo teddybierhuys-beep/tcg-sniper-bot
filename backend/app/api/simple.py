@@ -258,7 +258,7 @@ class ReleaseModeIn(BaseModel):
 
 @router.post("/release-mode")
 def release_mode(body: ReleaseModeIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """New set coming out: check every shop every few minutes for the next few days (Pro)."""
+    """New set coming out: check every shop every few minutes for the next few days (Plus and Max)."""
     if body.days:
         plans.require_feature(user.workspace, "release_mode")
     s = get_or_create_settings(db)
@@ -303,7 +303,7 @@ def watch_page(body: WatchIn, db: Session = Depends(get_db), user: User = Depend
     if watch is None:
         watch = ProductWatchlist(product_id=product.id, shop_id=shop.id)
         db.add(watch)
-    watch.product_url, watch.is_active = body.url, True
+    watch.product_url, watch.is_active, watch.last_checked_at = body.url, True, None
     if body.max_per_order:
         watch.max_per_order = body.max_per_order
     shop.next_scan_at = None  # check it at the next tick
