@@ -131,7 +131,11 @@ function visibleRect(target: string | undefined): DOMRect | null {
 }
 
 /** Step-by-step tour over the menu. Shown once per login on this device; can be restarted any time. */
-export function OnboardingTour({ user, simple, onClose }: { user: string; simple: boolean; onClose: () => void }) {
+export function OnboardingTour({ user, simple, revealed, onTarget, onClose }: {
+  user: string; simple: boolean; onClose: () => void;
+  // The menu opens the group that holds the target; `revealed` is the target it has opened by now.
+  revealed: string | null; onTarget: (target: string | null) => void;
+}) {
   const [lang, setLang] = useState<Lang>("nl");
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
@@ -155,13 +159,14 @@ export function OnboardingTour({ user, simple, onClose }: { user: string; simple
   const last = index >= steps.length - 1;
 
   const measure = useCallback(() => setRect(visibleRect(step.target)), [step]);
+  useEffect(() => { onTarget(step.target ?? null); }, [onTarget, step]);
   useLayoutEffect(() => {
     visibleElement(step.target)?.scrollIntoView({ block: "nearest" }); // e.g. a menu item further down
     measure(); // eslint-disable-line react-hooks/set-state-in-effect -- position follows the page layout
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => { window.removeEventListener("resize", measure); window.removeEventListener("scroll", measure, true); };
-  }, [measure, step]);
+  }, [measure, step, revealed]);
 
   useEffect(() => { card.current?.focus(); }, [index]);
 

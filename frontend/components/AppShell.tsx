@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Compass, Crosshair, HelpCircle, Keyboard, LogOut, Menu, Search, X } from "lucide-react";
+import { Compass, HelpCircle, Keyboard, LogOut, Menu, Search, X } from "lucide-react";
 import { AlertBell } from "@/components/Alerts";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Modal } from "@/components/Modal";
@@ -12,63 +12,12 @@ import { Feedback } from "@/components/Feedback";
 import { useAuth } from "@/components/AuthProvider";
 import { Button } from "@/components/ui";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { NAV_ITEMS, SIMPLE_NAV } from "@/lib/navigation";
+import { ContactButton } from "@/components/ContactButton";
+import { Sidebar } from "@/components/Sidebar";
 import { LegalLinks, TermsGate } from "@/components/TermsGate";
 import { OnboardingTour, tourSeen } from "@/components/OnboardingTour";
 import { helpHref, preferredLang } from "@/lib/lang";
 import { SecurityNotice } from "@/components/security/SecurityNotice";
-
-function Sidebar({ onNavigate, simple, admin }: { onNavigate?: () => void; simple: boolean; admin: boolean }) {
-  const pathname = usePathname();
-  const items = (simple ? SIMPLE_NAV : NAV_ITEMS).filter((i) => (admin ? !i.customerOnly : !i.adminOnly));
-  const built = items.filter((i) => i.built);
-  const coming = items.filter((i) => !i.built);
-  return (
-    <nav className="flex h-full flex-col gap-6 overflow-y-auto p-4" aria-label="Hoofdmenu">
-      <div className="flex items-center gap-2 px-2">
-        <Crosshair className="text-blue-600 dark:text-blue-400" size={22} aria-hidden />
-        <div>
-          <div className="text-sm font-bold leading-tight">LootTracker</div>
-          <div className="text-[11px] text-zinc-500">{simple ? "Simpele modus" : "TCG-voorraad en winst"}</div>
-        </div>
-      </div>
-      <ul className="space-y-1">
-        {built.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
-          return (
-            <li key={href}>
-              <Link
-                href={href}
-                data-tour={href}
-                onClick={onNavigate}
-                aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-3 rounded-md px-2 py-2 text-sm ${
-                  active
-                    ? "bg-blue-50 font-medium text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
-                    : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                }`}
-              >
-                <Icon size={17} aria-hidden /> {label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      {coming.length > 0 && <div>
-        <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Coming next</div>
-        <ul className="space-y-0.5">
-          {coming.map(({ href, label, icon: Icon, phase }) => (
-            <li key={href} className="flex items-center gap-3 px-2 py-1.5 text-sm text-zinc-400 dark:text-zinc-600">
-              <Icon size={15} aria-hidden />
-              <span className="flex-1">{label}</span>
-              <span className="text-[10px]">P{phase}</span>
-            </li>
-          ))}
-        </ul>
-      </div>}
-    </nav>
-  );
-}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { status, error, refresh, logout } = useAuth();
@@ -76,6 +25,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [tourTarget, setTourTarget] = useState<string | null>(null); // menu item the tour points at
   const [searching, setSearching] = useState(false);
   const [shortcuts, setShortcuts] = useState(false);
   const [helpLink, setHelpLink] = useState("/help");
@@ -145,7 +95,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen">
       <a href="#inhoud" className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-[70] focus:rounded-md focus:bg-blue-600 focus:px-3 focus:py-2 focus:text-sm focus:text-white">Direct naar de inhoud</a>
       <aside className="hidden w-64 shrink-0 border-r border-zinc-200 bg-white lg:block dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="sticky top-0 h-screen"><Sidebar simple={simple} admin={admin} /></div>
+        <div className="sticky top-0 h-screen"><Sidebar simple={simple} admin={admin} reveal={tourTarget} /></div>
       </aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-40 lg:hidden">
@@ -190,14 +140,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {canTour && (
               <button onClick={() => { setMobileOpen(false); setTourOpen(true); }} title="Rondleiding / Tour"
                 className="flex items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
-                <Compass size={16} aria-hidden /> <span className="hidden sm:inline">Rondleiding</span>
+                <Compass size={16} aria-hidden /> <span className="hidden xl:inline">Rondleiding</span>
               </button>
             )}
             <Link href={helpLink} title="Help"
               className="flex items-center gap-1.5 rounded-md p-2 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100">
-              <HelpCircle size={16} aria-hidden /> <span className="hidden sm:inline">Help</span>
+              <HelpCircle size={16} aria-hidden /> <span className="hidden xl:inline">Help</span>
             </Link>
           </div>
+          {status.support_email && <ContactButton email={status.support_email} />}
           {/* On a phone these two are at the bottom of the menu, so the bar stays calm. */}
           <span className="hidden sm:block"><ThemeToggle /></span>
           <button
@@ -219,7 +170,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Feedback />
       {searching && <CommandPalette simple={simple} admin={admin} onClose={() => setSearching(false)} />}
       {shortcuts && <Modal title="Sneltoetsen" onClose={() => setShortcuts(false)}><ShortcutList /></Modal>}
-      {tourOpen && user && <OnboardingTour user={user} simple={simple} onClose={() => setTourOpen(false)} />}
+      {tourOpen && user && <OnboardingTour user={user} simple={simple} revealed={tourTarget} onTarget={setTourTarget}
+        onClose={() => { setTourOpen(false); setTourTarget(null); }} />}
     </div>
   );
 }
