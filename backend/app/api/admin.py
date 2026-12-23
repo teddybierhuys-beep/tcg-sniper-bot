@@ -1,4 +1,5 @@
 """Customer overview for the app owner (people in the platform workspace only)."""
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -10,9 +11,11 @@ from app.api.deps import require_platform_admin
 from app.database.session import get_db
 from app.database.tenancy import scoped
 from app.models import PurchaseHistory, SaleRecord, TermsAcceptance, User, UserSession, WhatnotConnection, Workspace
-from app.services import billing, terms
+from app.services import billing, privacy, terms
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_platform_admin)])
+
+log = logging.getLogger(__name__)
 
 
 def _iso(dt):
@@ -47,7 +50,7 @@ def workspaces(db: Session = Depends(get_db)):
             "users": users.get(w.id, 0), "purchases": lots.get(w.id, 0), "sales": sales.get(w.id, 0),
             "whatnot_connected": w.id in whatnot, "last_login_at": _iso(last_login.get(w.id)),
             "terms_version": agreed.get(w.id, (None, None))[0], "terms_accepted_at": _iso(agreed.get(w.id, (None, None))[1]),
-            "ai": billing.ai_allowance(w),
+            "ai": billing.ai_allowance(w), "delete_after": _iso(privacy.delete_after(w)),
         } for w in rows]}
 
 
@@ -72,4 +75,27 @@ def update_workspace(workspace_id: int, body: WorkspaceUpdate, db: Session = Dep
         ws.trial_ends_at = billing._aware(start) + timedelta(days=body.extend_trial_days)
         ws.plan = "trial" if ws.plan not in ("basic", "pro", "max", "free") else ws.plan
     db.commit()
+    return {"ok": True}
+
+
+class DeleteWorkspaceIn(BaseModel):
+    confirm_name: str = Field(max_length=120)
+
+
+@router.post("/workspaces/{workspace_id}/delete")
+def delete_workspace(workspace_id: int, body: DeleteWorkspaceIn, db: Session = Depends(get_db)):
+    """Delete a customer for good: they asked for it, or stopped longer ago than we may keep their data."""
+    ws = db.get(Workspace, workspace_id)
+    if ws is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Klant niet gevonden.")
+    if ws.is_platform:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Je eigen bedrijf kun je hier niet verwijderen.")
+    if body.confirm_name.strip() != ws.name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Typ de naam van het bedrijf precies over om te bevestigen.")
+    try:
+        billing.cancel(db, ws)
+    except billing.BillingError as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e) + " De klant is niet verwijderd.") from e
+    privacy.delete_workspace(db, workspace_id)
+    log.info("Workspace %s deleted by the app owner", workspace_id)
     return {"ok": True}

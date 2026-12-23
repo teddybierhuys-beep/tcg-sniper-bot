@@ -70,7 +70,7 @@ class OrderIn(BaseModel):
 
 
 def _load(db: Session, prep_id: int) -> PurchasePreparation:
-    return get_or_404(db, PurchasePreparation, prep_id, "Purchase")
+    return get_or_404(db, PurchasePreparation, prep_id, "Aankoop")
 
 
 # ---------- purchase preparations ----------
@@ -88,7 +88,7 @@ def list_purchases(state: Literal["active", "closed", "all"] = "active", db: Ses
 @router.post("/purchases", status_code=201)
 def create_purchase(body: PrepIn, db: Session = Depends(get_db)):
     product = get_or_404(db, Product, body.product_id, "Product")
-    shop = get_or_404(db, Shop, body.shop_id, "Shop")
+    shop = get_or_404(db, Shop, body.shop_id, "Winkel")
     try:
         prep = create_preparation(db, get_or_create_settings(db), product, shop, body.quantity, note=body.note)
     except WorkflowError as e:
@@ -117,7 +117,7 @@ def verify_purchase(prep_id: int, db: Session = Depends(get_db)):
 def change_quantity(prep_id: int, body: QuantityIn, db: Session = Depends(get_db)):
     prep = _load(db, prep_id)
     if prep.status in (PurchaseStatus.user_confirmed, PurchaseStatus.ordered, PurchaseStatus.failed, PurchaseStatus.cancelled):
-        raise conflict(f"The quantity can't be changed once the purchase is '{prep.status.value}'.")
+        raise conflict("Het aantal kun je nu niet meer wijzigen.")
     prep.quantity = body.quantity
     # A changed quantity always needs a new review.
     prep.status = PurchaseStatus.detected
@@ -166,7 +166,7 @@ def mark_ordered(prep_id: int, body: OrderIn, db: Session = Depends(get_db)):
 def delete_purchase(prep_id: int, db: Session = Depends(get_db)):
     prep = _load(db, prep_id)
     if prep.status == PurchaseStatus.ordered:
-        raise conflict("An ordered purchase is part of your history and can't be deleted.")
+        raise conflict("Een bestelling hoort bij je geschiedenis en kun je niet verwijderen.")
     db.delete(prep)
     db.commit()
     return Response(status_code=204)
@@ -225,11 +225,11 @@ def update_budget(body: BudgetIn, db: Session = Depends(get_db)):
 @router.post("/budget/allocations", status_code=201)
 def add_allocation(body: AllocationIn, db: Session = Depends(get_db)):
     if _scope_name(db, body.scope.value, body.scope_id) is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{body.scope.value.capitalize()} not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{ {'set': 'Set', 'product': 'Product', 'shop': 'Winkel'}[body.scope.value]} niet gevonden.")
     exists = db.scalar(select(BudgetAllocation).where(BudgetAllocation.scope == body.scope,
                                                       BudgetAllocation.scope_id == body.scope_id))
     if exists:
-        raise conflict("There is already a budget for this item. Change or delete that one.")
+        raise conflict("Hiervoor is al een budget. Verwijder dat eerst.")
     db.add(BudgetAllocation(**body.model_dump()))
     db.commit()
     return get_budget(db)
@@ -237,7 +237,7 @@ def add_allocation(body: AllocationIn, db: Session = Depends(get_db)):
 
 @router.put("/budget/allocations/{allocation_id}")
 def update_allocation(allocation_id: int, body: AllocationIn, db: Session = Depends(get_db)):
-    a = get_or_404(db, BudgetAllocation, allocation_id, "Budget allocation")
+    a = get_or_404(db, BudgetAllocation, allocation_id, "Budget")
     a.limit_cents, a.notes = body.limit_cents, body.notes
     db.commit()
     return get_budget(db)
@@ -245,6 +245,6 @@ def update_allocation(allocation_id: int, body: AllocationIn, db: Session = Depe
 
 @router.delete("/budget/allocations/{allocation_id}", status_code=204)
 def delete_allocation(allocation_id: int, db: Session = Depends(get_db)):
-    db.delete(get_or_404(db, BudgetAllocation, allocation_id, "Budget allocation"))
+    db.delete(get_or_404(db, BudgetAllocation, allocation_id, "Budget"))
     db.commit()
     return Response(status_code=204)

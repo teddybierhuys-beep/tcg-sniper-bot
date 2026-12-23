@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { Alert, Badge, Button, Card, PageHeader, Select, Textarea } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, parseTime } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { useSaved } from "@/lib/list";
 
 type Item = { id: number; kind: string; message: string; status: string; reply: string | null; created_at: string };
 
@@ -12,11 +13,18 @@ const STATUS: Record<string, { label: string; tone: "gray" | "blue" | "green" }>
   new: { label: "Ontvangen", tone: "gray" }, planned: { label: "Gepland", tone: "blue" }, done: { label: "Opgelost", tone: "green" },
 };
 
+const PLACEHOLDER: Record<string, string> = {
+  idea: "Wat zou je graag willen kunnen, en wat levert het je op?",
+  problem: "Wat deed je, wat gebeurde er en wat had je verwacht?",
+  question: "Waar loop je tegenaan? Noem de pagina erbij.",
+  other: "Vertel het ons",
+};
+
 /** Customers tell the app owner what they miss or what goes wrong, and see the answers. */
 export default function FeedbackPage() {
   const { data, reload } = useApi<Item[]>("/api/feedback");
   const [kind, setKind] = useState("idea");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useSaved("feedback-concept", "");   // not lost when you look something up
   const [msg, setMsg] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -45,7 +53,7 @@ export default function FeedbackPage() {
           <Select label="Soort" value={kind} onChange={(e) => setKind(e.target.value)}>
             {Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </Select>
-          <Textarea label="Je bericht" rows={5} value={message} onChange={(e) => setMessage(e.target.value)} minLength={3} maxLength={4000} required />
+          <Textarea label="Je bericht" rows={5} placeholder={PLACEHOLDER[kind]} value={message} onChange={(e) => setMessage(e.target.value)} minLength={3} maxLength={4000} required />
           <Button type="submit" disabled={busy || message.trim().length < 3}>{busy ? "Versturen…" : "Verstuur"}</Button>
         </form>
       </Card>
@@ -57,7 +65,7 @@ export default function FeedbackPage() {
                 <div className="mb-1 flex flex-wrap items-center gap-2">
                   <Badge>{KINDS[f.kind] ?? f.kind}</Badge>
                   <Badge tone={STATUS[f.status]?.tone ?? "gray"}>{STATUS[f.status]?.label ?? f.status}</Badge>
-                  <span className="text-xs text-zinc-500">{new Intl.DateTimeFormat("nl-NL", { dateStyle: "medium" }).format(new Date(f.created_at))}</span>
+                  <span className="text-xs text-zinc-500">{new Intl.DateTimeFormat("nl-NL", { dateStyle: "medium" }).format(parseTime(f.created_at))}</span>
                 </div>
                 <p className="whitespace-pre-wrap">{f.message}</p>
                 {f.reply && <p className="mt-2 whitespace-pre-wrap rounded-md bg-blue-50 p-2 dark:bg-blue-950/40"><b>Antwoord:</b> {f.reply}</p>}

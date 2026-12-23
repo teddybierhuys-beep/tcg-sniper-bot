@@ -168,6 +168,16 @@ def start_checkout(ws: Workspace, plan: str, email: str | None, client: httpx.Cl
     return payment["_links"]["checkout"]["href"]
 
 
+def update_customer(customer_id: str | None, name: str, email: str | None, client: httpx.Client | None = None) -> None:
+    """Pass a corrected name or address on to Mollie. Best effort: the app's own data is leading."""
+    if not customer_id or not billing_enabled():
+        return
+    try:
+        _call("PATCH", f"/customers/{customer_id}", client, json={"name": name, **({"email": email} if email else {})})
+    except BillingError:
+        log.warning("Mollie customer could not be updated")
+
+
 def _add_month(d: date, months: int = 1) -> date:
     y, m = d.year + (d.month - 1 + months) // 12, (d.month - 1 + months) % 12 + 1
     for day in (d.day, 30, 29, 28):

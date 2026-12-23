@@ -23,9 +23,9 @@ from app.models import Notification, Shop, User, UserSettings
 log = logging.getLogger(__name__)
 
 CATEGORIES = {
-    "restock": "Restocks", "new_listing": "New listings", "price_drop": "Price drops",
-    "opportunity": "New opportunities", "release": "Release monitoring started",
-    "new_page": "New product pages at a shop",
+    "restock": "Weer op voorraad", "new_listing": "Nieuw te koop", "price_drop": "Goedkoper geworden",
+    "opportunity": "Nieuwe kansen", "release": "Volgen voor een release begonnen",
+    "new_page": "Nieuwe productpagina's bij een winkel",
 }
 MAX_PER_RUN = 20
 MAX_AGE_HOURS = 6
@@ -50,7 +50,7 @@ def send_text(chat_id: str, text: str, client: httpx.Client | None = None,
     """Send a message; button = (label, https url) adds a tap-to-open button under it."""
     cfg = get_settings()
     if not cfg.telegram_bot_token:
-        raise TelegramError("TELEGRAM_BOT_TOKEN is not set on the server.")
+        raise TelegramError("De Telegram-bot is nog niet ingesteld door de beheerder.")
     own = client is None
     client = client or _client()
     try:
@@ -59,7 +59,7 @@ def send_text(chat_id: str, text: str, client: httpx.Client | None = None,
             payload["reply_markup"] = {"inline_keyboard": [[{"text": button[0][:60], "url": button[1]}]]}
         r = client.post(f"{cfg.telegram_api_base}/bot{cfg.telegram_bot_token}/sendMessage", json=payload)
     except httpx.HTTPError as e:
-        raise TelegramError(redact(f"Could not reach Telegram: {e}")) from e
+        raise TelegramError(redact(f"Telegram is niet bereikbaar: {e}")) from e
     finally:
         if own:
             client.close()
@@ -69,10 +69,10 @@ def send_text(chat_id: str, text: str, client: httpx.Client | None = None,
         data = {}
     if r.status_code == 429:
         retry = (data.get("parameters") or {}).get("retry_after")
-        raise TelegramError(f"Telegram rate limit reached; retry after {retry} s." if retry else "Telegram rate limit reached.",
+        raise TelegramError(f"Telegram vraagt om {retry} seconden te wachten." if retry else "Telegram vraagt om even te wachten.",
                             rate_limited=True)
     if r.status_code != 200 or not data.get("ok"):
-        raise TelegramError(redact(f"Telegram refused the message ({r.status_code}): {data.get('description', 'no details')}"))
+        raise TelegramError(redact(f"Telegram weigerde het bericht ({r.status_code}): {data.get('description', 'geen uitleg')}"))
 
 
 def format_notification(n: Notification) -> str:
@@ -81,7 +81,7 @@ def format_notification(n: Notification) -> str:
         lines.append(n.body)
     if n.url:
         lines.append(n.url)
-    lines.append("Check the shop page yourself before buying, and respect the shop's limit per customer.")
+    lines.append("Kijk zelf op de winkelpagina voordat je koopt en houd je aan het maximum per klant.")
     return "\n".join(lines)
 
 

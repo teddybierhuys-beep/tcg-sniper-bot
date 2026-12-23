@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.nl import euro
 from app.database.tenancy import current_workspace
 from app.models import Notification, Product, Workspace
 
@@ -45,8 +46,8 @@ def alert_everyone(db: Session, **kw) -> bool:
 
 def release_started(db: Session, set_id: int, set_name: str, products: int, schedule_id: int, is_demo: bool) -> None:
     add_alert(db, category="release", key=f"release:{schedule_id}", is_demo=is_demo,
-              title=f"Monitoring started: {set_name}",
-              body=f"{products} product(s) are now monitored for this release.")
+              title=f"Volgen begonnen: {set_name}",
+              body=f"{products} {'product wordt' if products == 1 else 'producten worden'} nu gevolgd voor deze release.")
 
 
 def check_opportunities(db: Session) -> int:
@@ -61,9 +62,9 @@ def check_opportunities(db: Session) -> int:
         purchase = e["purchase"] or {}
         normal = e["scenarios"]["normal"]
         product = db.get(Product, e["product_id"])
-        body = (f"Score {e['score']}/100. Buy at €{purchase.get('price_cents', 0) / 100:.2f}"
-                f"{' at ' + purchase['shop'] if purchase.get('shop') else ''}; expected net profit "
-                f"€{normal['net_profit_per_unit_cents'] / 100:.2f} per unit ({e['scenarios']['basis']}).")
+        body = (f"Score {e['score']} van 100. Te koop voor {euro(purchase.get('price_cents', 0))}"
+                f"{' bij ' + purchase['shop'] if purchase.get('shop') else ''}. Verwachte nettowinst "
+                f"{euro(normal['net_profit_per_unit_cents'])} per stuk ({e['scenarios']['basis']}).")
         if add_alert(db, category="opportunity", key=f"opportunity:{product.id}:{e['status']}:{today}",
                      title=f"{e['status_label']}: {product.name} ({product.language})", body=body,
                      product_id=product.id, shop_id=purchase.get("shop_id"), is_demo=e["is_demo"]):

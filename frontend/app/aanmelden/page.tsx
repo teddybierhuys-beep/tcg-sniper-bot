@@ -28,6 +28,7 @@ export default function SignupPage() {
   }, [status, router]);
 
   useEffect(() => {
+    document.title = "Gratis proberen · LootTracker";
     api<{ trial_days: number; offer_places_left: number }>("/api/auth/offer").then(setOffer).catch(() => undefined);
   }, []);
 
@@ -80,7 +81,7 @@ export default function SignupPage() {
               label="Ik ben ondernemer en gebruik LootTracker voor mijn bedrijf." />
             <Checkbox checked={terms} onChange={(e) => setTerms(e.target.checked)}
               label="Ik ga akkoord met de gebruiksvoorwaarden en de verwerkersovereenkomst, en heb de privacyverklaring gelezen."
-              hint="De app geeft informatie, geen advies. Onze aansprakelijkheid is beperkt (artikel 7)." />
+              hint="Je gebruikt de app op eigen verantwoordelijkheid. Onze aansprakelijkheid is beperkt (artikel 7)." />
             <p className="-mt-2 pl-6 text-xs"><LegalLinks /></p>
             {error && <Alert>{error}</Alert>}
             <Button type="submit" disabled={busy || !terms || !entrepreneur} className="w-full">{busy ? "Even wachten…" : "Start gratis"}</Button>

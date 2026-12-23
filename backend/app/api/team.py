@@ -21,7 +21,7 @@ CHAT_ID = r"^-?\d{1,20}$|^@[A-Za-z0-9_]{5,32}$"
 
 def require_owner(user: User = Depends(get_current_user)) -> User:
     if not user.is_owner:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the owner account can manage logins.")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Alleen de eigenaar kan logins beheren.")
     return user
 
 
@@ -94,7 +94,7 @@ def add_user(request: Request, body: NewUser, owner: User = Depends(require_owne
         taken = db.scalar(select(User.id).where(or_(func.lower(User.username) == body.username.lower(),
                                                     func.lower(User.email) == body.username.lower())))
     if taken:
-        raise HTTPException(status.HTTP_409_CONFLICT, "That username is already taken.")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Deze gebruikersnaam is al bezet.")
     pw_hash = hash_password(body.password) if body.password else NO_PASSWORD
     u = User(username=body.username, password_hash=pw_hash, simple_mode=body.simple_mode)
     db.add(u)
@@ -110,9 +110,9 @@ def new_login_link(request: Request, user_id: int, owner: User = Depends(require
     """A fresh one-time link so this person can (re)choose their own password, e.g. when they forgot it."""
     u = db.get(User, user_id)
     if u is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Login niet gevonden.")
     if u.id == owner.id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Change your own password in Settings.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Je eigen wachtwoord wijzig je bij Instellingen.")
     return _with_link(_out(u, owner), *create_login_link(db, u))
 
 
@@ -122,9 +122,9 @@ def reset_password(request: Request, user_id: int, body: PasswordReset, owner: U
                    db: Session = Depends(get_db)):
     u = db.get(User, user_id)
     if u is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Login niet gevonden.")
     if u.id == owner.id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Change your own password in Settings.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Je eigen wachtwoord wijzig je bij Instellingen.")
     u.password_hash = hash_password(body.new_password)
     drop_access(db, u)
     db.commit()
@@ -138,9 +138,9 @@ def reset_two_step(request: Request, user_id: int, owner: User = Depends(require
     (and lifts a lock after wrong attempts). The person can switch it on again in Settings."""
     u = db.get(User, user_id)
     if u is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Login niet gevonden.")
     if u.id == owner.id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Change your own two-step verification in Settings.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Je eigen tweestapsverificatie regel je bij Instellingen.")
     two_step.switch_off(u)
     two_step.clear_failures(u)
     db.commit()
@@ -151,9 +151,9 @@ def reset_two_step(request: Request, user_id: int, owner: User = Depends(require
 def remove_user(user_id: int, owner: User = Depends(require_owner), db: Session = Depends(get_db)):
     u = db.get(User, user_id)
     if u is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Account not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Login niet gevonden.")
     if u.id == owner.id:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You cannot remove your own account.")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Je kunt je eigen login niet verwijderen.")
     db.delete(u)
     db.commit()
     return Response(status_code=204)

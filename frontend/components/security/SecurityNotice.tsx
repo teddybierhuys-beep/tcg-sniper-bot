@@ -25,7 +25,7 @@ export function SecurityNotice() {
   }, []);
 
   const nudge = Boolean(status?.is_owner) && !status?.two_step_enabled && !hidden;
-  const text = note ?? (nudge ? "Beveilig je account: zet tweestapsverificatie aan. Dan komt niemand erin met alleen je wachtwoord." : null);
+  const text = note ?? (nudge ? "Zet tweestapsverificatie aan, dan komt niemand erin met alleen je wachtwoord." : null);
   if (!text) return null;
 
   function close() {
@@ -37,11 +37,11 @@ export function SecurityNotice() {
   }
 
   return (
-    <div role="status" className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+    <div role="status" className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 sm:text-sm dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
       <ShieldAlert size={16} aria-hidden className="shrink-0" />
       <span className="flex-1">
         {text}{" "}
-        <Link href={status?.simple_mode ? "/team" : "/settings"} className="font-medium underline">Naar instellingen</Link>
+        <Link href={status?.simple_mode ? "/team" : "/settings"} className="font-medium underline">{note ? "Naar instellingen" : "Aanzetten"}</Link>
       </span>
       <button onClick={close} aria-label="Sluiten" className="p-1"><X size={14} /></button>
     </div>

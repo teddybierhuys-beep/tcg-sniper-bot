@@ -73,6 +73,10 @@ precieze tekst. Verwijdert een klant zijn account, dan verdwijnt dit bewijs ook.
 **Tekst wijzigen.** Pas de tekst aan en verhoog `TERMS_VERSION` in `backend/app/services/terms.py`.
 Iedereen moet dan opnieuw akkoord gaan. Meld belangrijke wijzigingen 30 dagen van tevoren (artikel 11).
 
+## Privacy (AVG)
+
+Wat de app regelt, wat jij moet doen, het stappenplan voor datalekken en het register: zie [avg.md](avg.md).
+
 ## Administratie meenemen bij opzeggen
 
 De eigenaar van een account downloadt op de abonnementspagina de hele administratie als Excel (alles)

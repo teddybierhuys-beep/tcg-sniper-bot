@@ -4,8 +4,17 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
+const WORDS = {
+  nl: { back: "← Terug", print: "Opslaan als PDF of printen", loading: "Laden…", draft: "Dit is nog een concept: de bedrijfsgegevens worden nog ingevuld." },
+  en: { back: "← Back", print: "Save as PDF or print", loading: "Loading…", draft: "This is a draft: the company details still have to be filled in." },
+  de: { back: "← Zurück", print: "Als PDF speichern oder drucken", loading: "Laden…", draft: "Dies ist ein Entwurf: Die Firmenangaben werden noch ergänzt." },
+};
+
 /** Shows one of the legal texts (written as simple Markdown on the server). */
-export function LegalText({ name }: { name: "voorwaarden" | "privacy" | "verwerkersovereenkomst" }) {
+export function LegalText({ name, lang = "nl", back = "/login" }: {
+  name: "voorwaarden" | "privacy" | "verwerkersovereenkomst" | "wachtlijst-en" | "wachtlijst-de"; lang?: keyof typeof WORDS; back?: string;
+}) {
+  const w = WORDS[lang];
   const [doc, setDoc] = useState<{ markdown: string; draft: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -14,18 +23,18 @@ export function LegalText({ name }: { name: "voorwaarden" | "privacy" | "verwerk
   }, [name]);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-3 p-6 text-sm leading-relaxed">
+    <div lang={lang} className="mx-auto max-w-2xl space-y-3 p-6 text-sm leading-relaxed">
       <div className="flex justify-between gap-4 print:hidden">
-        <Link href="/login" className="text-blue-600 hover:underline dark:text-blue-400">← Terug</Link>
-        <button type="button" onClick={() => window.print()} className="text-blue-600 hover:underline dark:text-blue-400">Opslaan als PDF of printen</button>
+        <Link href={back} className="text-blue-600 hover:underline dark:text-blue-400">{w.back}</Link>
+        <button type="button" onClick={() => window.print()} className="text-blue-600 hover:underline dark:text-blue-400">{w.print}</button>
       </div>
       {doc?.draft && (
         <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          Dit is nog een concept: de bedrijfsgegevens worden nog ingevuld.
+          {w.draft}
         </p>
       )}
       {error && <p className="text-red-600">{error}</p>}
-      {doc === null && !error && <p className="text-zinc-500">Laden…</p>}
+      {doc === null && !error && <p className="text-zinc-500">{w.loading}</p>}
       {doc && render(doc.markdown)}
     </div>
   );

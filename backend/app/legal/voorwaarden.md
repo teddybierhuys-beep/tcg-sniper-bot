@@ -12,6 +12,7 @@ Deze voorwaarden gelden voor elk gebruik van LootTracker ("de app"), aangeboden 
 
 De app helpt verkopers van verzamelkaarten met overzicht: voorraad, inkoop, verkopen, kosten per verkoopplatform en meldingen over voorraad en prijzen bij webwinkels.
 
+- **Je gebruikt de app op eigen verantwoordelijkheid en eigen risico.** Wat je met de informatie uit de app doet, en wat daarvan de gevolgen zijn, is jouw verantwoordelijkheid.
 - **De app geeft informatie, geen advies.** Voorraad, prijzen, kosten, winstberekeningen, scores en verwachtingen zijn schattingen. Ze kunnen fout, onvolledig of verouderd zijn. Controleer ze zelf voordat je iets koopt of verkoopt.
 - Antwoorden van de AI-analist worden automatisch gemaakt en kunnen onjuist zijn.
 - De app koopt nooit zelf iets en rekent nooit automatisch af. Jij beslist en jij draagt het risico van je aankopen en verkopen.
@@ -45,7 +46,7 @@ De app helpt verkopers van verzamelkaarten met overzicht: voorraad, inkoop, verk
 
 ## 7. Aansprakelijkheid
 
-Lees dit goed. Hier staat wat er gebeurt als je schade hebt door de app.
+Lees dit goed. Je gebruikt de app op eigen verantwoordelijkheid (zie artikel 2). Hier staat wat er gebeurt als je toch schade hebt door de app.
 
 - **Geen aansprakelijkheid voor je handel.** Wij zijn niet aansprakelijk voor gemiste aankopen, gemiste of te late meldingen, gemiste winst of omzet, verlies op producten, onjuiste prijzen of berekeningen, boetes of naheffingen, een geblokkeerd account bij een winkel of platform, of beslissingen die je neemt op basis van de app.
 - **Geen indirecte schade.** Wij zijn ook niet aansprakelijk voor andere gevolgschade, zoals stilstand van je bedrijf of reputatieschade.

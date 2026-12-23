@@ -12,8 +12,14 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models import TermsAcceptance, User
 
-TERMS_VERSION = "2026-12-22"
+TERMS_VERSION = "2026-12-22.3"
 DOCS = ("voorwaarden", "privacy", "verwerkersovereenkomst")
+# Privacy statement of the waiting list for people who don't read Dutch. Nobody has to agree to these.
+WAITLIST_DOCS = {"wachtlijst-en": "en", "wachtlijst-de": "de"}
+FOLLOWS = {
+    "en": {"NAAM": "company name", "KVK": "KvK number", "ADRES": "address", "EMAIL": "e-mail address", "": "to follow"},
+    "de": {"NAAM": "Firmenname", "KVK": "KvK-Nummer", "ADRES": "Adresse", "EMAIL": "E-Mail-Adresse", "": "folgt"},
+}
 FOLDER = Path(__file__).resolve().parents[1] / "legal"
 
 
@@ -32,9 +38,10 @@ def missing_details() -> list[str]:
 def text(name: str) -> str:
     """One legal text with the business details filled in."""
     md = (FOLDER / f"{name}.md").read_text(encoding="utf-8")
+    words = FOLLOWS.get(WAITLIST_DOCS.get(name, "nl"), {})
     for key, (value, label) in _details().items():
-        md = md.replace("{{" + key + "}}", value.strip() or f"[{label} volgt]")
-    return f"{md.rstrip()}\n\nVersie: {TERMS_VERSION}\n"
+        md = md.replace("{{" + key + "}}", value.strip() or f"[{words.get(key, label)} {words.get('', 'volgt')}]")
+    return f"{md.rstrip()}\n\n{'Version' if words else 'Versie'}: {TERMS_VERSION}\n"
 
 
 def fingerprint() -> str:

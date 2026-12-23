@@ -10,7 +10,7 @@ from app.models import SalesPlatform, UserSettings
 # these from its own payout statements on the Platforms page.
 DEFAULTS = [
     {"key": "whatnot", "name": "Whatnot", "commission_pct": 8, "payment_pct": 2.9, "fixed_fee_cents": 30,
-     "notes": "8% commissie + 2,9% en €0,30 betaalkosten per bestelling. Controleer je eigen uitbetalingsoverzicht."},
+     "notes": "8% commissie + 2,9% en € 0,30 betaalkosten per bestelling. Controleer je eigen uitbetalingsoverzicht."},
     {"key": "cardmarket", "name": "Cardmarket", "commission_pct": 5, "payment_pct": 0, "fixed_fee_cents": 0,
      "notes": "Rond 5% commissie; verzending via Trustee kost iets extra. Controleer de actuele Cardmarket-voorwaarden."},
     {"key": "ebay", "name": "eBay", "commission_pct": 0, "payment_pct": 0, "fixed_fee_cents": 0,

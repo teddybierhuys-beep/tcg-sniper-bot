@@ -58,7 +58,7 @@ export function TermsGate() {
           <p className="font-medium">Het belangrijkste</p>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-zinc-600 dark:text-zinc-400">
             <li>De app geeft informatie, geen advies. Prijzen, voorraad en winst kunnen afwijken.</li>
-            <li>Jij beslist wat je koopt en verkoopt, en draagt daarvan het risico.</li>
+            <li>Je gebruikt de app op eigen verantwoordelijkheid. Jij beslist wat je koopt en verkoopt, en draagt daarvan het risico.</li>
             <li>Onze aansprakelijkheid is beperkt. Lees artikel 7.</li>
           </ul>
         </div>

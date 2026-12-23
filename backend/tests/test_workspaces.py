@@ -166,7 +166,7 @@ def test_one_check_per_page_and_alerts_for_every_business(db):
     assert summary.checked == 1 and fake.requests.count("/p/etb") == 1
     assert db.query(StockSnapshot).count() == 1
     notes = {n.workspace_id: n.body for n in db.query(Notification)}
-    assert set(notes) == {1, 2} and "max 2 per order" in notes[1] and "max" not in notes[2]
+    assert set(notes) == {1, 2} and "Maximaal 2 per bestelling" in notes[1] and "Maximaal" not in notes[2]
     with scoped(db, 2):
         assert db.query(Notification).count() == 1
     http.close()
