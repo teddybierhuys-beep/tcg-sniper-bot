@@ -84,7 +84,7 @@ def auth_status(request: Request, db: Session = Depends(get_db)) -> AuthStatus:
                       is_owner=user.is_owner, simple_mode=user.simple_mode, workspace_name=user.workspace.name,
                       is_platform_admin=user.workspace.is_platform, has_access=has_access(user.workspace),
                       signup_enabled=signup, two_step_enabled=user.totp_enabled, needs_terms=terms.must_accept(db, user),
-                      terms_version=terms.TERMS_VERSION)
+                      terms_version=terms.TERMS_VERSION, support_email=get_settings().support_email.strip() or None)
 
 
 @router.post("/accept-terms")

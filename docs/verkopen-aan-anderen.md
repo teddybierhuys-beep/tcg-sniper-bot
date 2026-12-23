@@ -31,7 +31,7 @@ moeten per bedrijf worden voordat veel klanten de Product Manager gebruiken.
 | `PRICE_BASIC_CENTS`, `PRICE_PRO_CENTS`, `PRICE_MAX_CENTS` | Prijzen per maand in eurocenten van Basis, Plus en Max. Voor pond en dollar: `PRICE_MAX_GBP_CENTS`, `PRICE_MAX_USD_CENTS` enzovoort | 1500, 3000, 5000 |
 | `AI_LIMIT_TRIAL`, `AI_LIMIT_BASIC`, `AI_LIMIT_PRO`, `AI_LIMIT_MAX` | AI-vragen per maand (-1 = onbeperkt) | 10, 0, 100, 100 |
 | `RESEND_API_KEY`, `MAIL_FROM` | E-mails voor "wachtwoord vergeten" | leeg |
-| `SUPPORT_EMAIL` | Contactadres dat klanten zien, ook in de voorwaarden | leeg |
+| `SUPPORT_EMAIL` | Contactadres dat klanten zien: achter de knop Contact rechtsboven en in de voorwaarden. Leeg = geen knop | leeg |
 | `LEGAL_NAME`, `LEGAL_KVK`, `LEGAL_ADDRESS`, `LEGAL_CITY` | Jouw bedrijfsgegevens in de voorwaarden (naam, KvK-nummer, adres, plaats van de rechtbank) | leeg |
 
 Mollie stuurt betaalberichten naar `<jouw adres>/api/billing/webhook`; dat gaat vanzelf goed zolang
